@@ -51,6 +51,7 @@ import { INITIAL_AGENTS, REVIEW_AGENTS } from './agent/AgentData';
 import { registerAllCommands } from './core/CLICommandRegistry';
 import { setupAllEventHandlers } from './core/AppEventHandlers';
 import { HUDManager } from './ui/HUDManager';
+import { TaskWorkspace, getTaskMetrics } from './ui/TaskWorkspace';
 
 // Constants
 const TILE_SIZE = 32;
@@ -77,6 +78,8 @@ export class PixelOfficeApp {
   private soundManager!: SoundManager;
   private toastManager!: ToastManager;
   private hud!: HUDManager;
+  private taskWorkspace!: TaskWorkspace;
+  private submitting = false;
   private chatSystem!: ChatSystem;
   private collaborationSystem!: CollaborationSystem;
   private debateManager!: DebateManager;
@@ -103,7 +106,8 @@ export class PixelOfficeApp {
     this.agentManager = new AgentManager(this.tilemap, this.pathfinder, this.eventBus);
     this.debateManager = new DebateManager();
     this.runnerManager = new RunnerManager();
-    this.orchestrator = new Orchestrator(this.agentManager, this.eventBus, this.tilemap, this.gitHubService, this.debateManager);
+    // Opening the office never starts a paid provider call.
+    this.orchestrator = new Orchestrator(this.agentManager, this.eventBus, this.tilemap, this.gitHubService, this.debateManager, { provider: 'mock' });
 
     this.cliEngine = new CLIEngine();
     this.soundManager = new SoundManager();
@@ -193,7 +197,8 @@ export class PixelOfficeApp {
       this.chatSystem,
       this.particleSystem,
       this.taskProgressRenderer,
-      (id) => this.runDebateWithVisualization(id)
+      (id) => this.runDebateWithVisualization(id),
+      (id) => this.orchestrator.getTaskService().getTask(id)
     );
 
     // 3. CLI Commands
@@ -222,43 +227,103 @@ export class PixelOfficeApp {
         await this.runDebateWithVisualization(session.id);
       },
       updateTestDashboard: () => {
-        const runStats = this.runnerManager.getStats();
+        const metrics = getTaskMetrics(this.orchestrator.getTaskService().getAllTasks());
         this.hud.updateTestDashboard({
-          total: runStats.totalTests,
-          successRate: runStats.totalTests > 0 ? Math.round((runStats.totalTests - 0) / runStats.totalTests * 100) + '%' : 'N/A',
-          avgTime: '120ms',
-          schedules: ['부하 테스트 (14:30)', '회귀 테스트 (15:00)'],
+          total: metrics.total,
+          successRate: metrics.successRate,
+          avgTime: metrics.averageTime,
+          schedules: [],
         });
       }
     });
 
+    this.taskWorkspace = new TaskWorkspace(
+      this.orchestrator,
+      this.eventBus,
+      command => this.submitCommand(command),
+      message => this.hud.logError(message),
+    );
+    this.chatSystem.onMessage(message => this.hud.appendChatMessage(message));
     this.setupDOMListeners();
   }
 
   private setupDOMListeners(): void {
     const input = document.getElementById('cli-input') as HTMLInputElement;
     const submitBtn = document.getElementById('btn-submit');
-
-    const handleCLI = async () => {
-      const command = input.value.trim();
+    const submitFrom = async (field: HTMLInputElement | null) => {
+      const command = field?.value.trim() ?? '';
       if (!command) return;
-
-      input.value = '';
-      if (command.startsWith('/')) {
-        const result = await this.cliEngine.execute(command);
-        if (result.output) {
-          result.output.split('\n').forEach(line => this.hud.logSystem(line, result.type));
-        }
-      } else {
-        this.hud.logUser(command);
-        await this.orchestrator.processCommand(command);
-      }
+      const accepted = await this.submitCommand(command);
+      // Preserve failed requests and text typed while the prior request ran.
+      if (accepted && field && field.value.trim() === command) field.value = '';
     };
 
-    submitBtn?.addEventListener('click', handleCLI);
+    submitBtn?.addEventListener('click', () => { void submitFrom(input); });
     input?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleCLI();
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        void submitFrom(input);
+      }
     });
+    const chatInput = document.getElementById('chat-input') as HTMLInputElement | null;
+    document.getElementById('btn-send-chat')?.addEventListener('click', () => { void submitFrom(chatInput); });
+    chatInput?.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        void submitFrom(chatInput);
+      }
+    });
+    document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
+      const light = document.documentElement.dataset.theme !== 'light';
+      document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      const icon = document.getElementById('theme-icon');
+      if (icon) icon.textContent = light ? '☀️' : '🌙';
+    });
+    document.getElementById('btn-zoom-in')?.addEventListener('click', () => this.camera.setZoom(this.camera.getZoom() + 0.2));
+    document.getElementById('btn-zoom-out')?.addEventListener('click', () => this.camera.setZoom(this.camera.getZoom() - 0.2));
+    document.getElementById('btn-zoom-reset')?.addEventListener('click', () => this.camera.setZoom(1));
+  }
+
+  private async submitCommand(raw: string): Promise<boolean> {
+    const command = raw.trim();
+    if (!command || this.submitting) return false;
+    this.submitting = true;
+    this.taskWorkspace?.setBusy(true);
+    this.taskWorkspace?.setMessage('요청을 처리하고 있습니다…');
+    for (const id of ['btn-submit', 'btn-send-chat']) {
+      const button = document.getElementById(id) as HTMLButtonElement | null;
+      if (button) button.disabled = true;
+    }
+    try {
+      if (command.startsWith('/')) {
+        const result = await this.cliEngine.execute(command);
+        if (result.output) result.output.split('\n').forEach(line => this.hud.logSystem(line, result.type));
+        if (result.type === 'error') {
+          this.taskWorkspace.setMessage(result.output, true);
+          return false;
+        }
+        this.taskWorkspace.setMessage('명령을 처리했습니다. 아래 실행 로그를 확인하세요.');
+      } else {
+        // CommandReceived owns the CLI echo, so the request appears once.
+        this.chatSystem.sendMessage('user', '나', 'user', command);
+        await this.orchestrator.processCommand(command);
+        this.taskWorkspace.setMessage('요청을 접수했습니다. 작업 목록에서 실행 상태와 결과를 확인하세요.');
+      }
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.hud.logError(message);
+      this.taskWorkspace.setMessage(message, true);
+      return false;
+    } finally {
+      this.submitting = false;
+      this.taskWorkspace?.setBusy(false);
+      this.taskWorkspace?.refresh();
+      for (const id of ['btn-submit', 'btn-send-chat']) {
+        const button = document.getElementById(id) as HTMLButtonElement | null;
+        if (button) button.disabled = false;
+      }
+    }
   }
 
   private startLoop(): void {
@@ -289,6 +354,8 @@ export class PixelOfficeApp {
       // UI Update (Throttled)
       if (Math.random() < 0.1) {
         const report = this.orchestrator.getTaskReport();
+        const tasks = this.orchestrator.getTaskService().getAllTasks();
+        const metrics = getTaskMetrics(tasks);
         this.hud.updateStats({
           agents: snaps.length,
           idle: snaps.filter(s => s.state === AgentState.Idle).length,
@@ -307,17 +374,17 @@ export class PixelOfficeApp {
           debates: this.debateManager.getAllSessions().filter(s => s.status === 'active').length,
           tokens: this.debateManager.getTokenUsage(),
           loops: runStats.runningLoops,
-          successRate: runStats.totalTests > 0 ? Math.round((runStats.completedLoops / (runStats.runningLoops + runStats.completedLoops || 1)) * 100) + '%' : '100%',
-          avgTime: '3.2s' // Mocked for now, can be calculated from RunnerManager
+          successRate: metrics.successRate,
+          avgTime: metrics.averageTime,
         });
 
-        // Update Test Dashboard with real data from RunnerManager
-        const activeRunners = this.runnerManager.getActiveRunners();
+        // Only measured live tasks contribute to the workload summary.
         this.hud.updateTestDashboard({
-          total: runStats.totalTests,
-          successRate: runStats.totalTests > 0 ? '98%' : 'N/A', // Simplified for visibility
-          avgTime: '120ms',
-          schedules: activeRunners.map(r => `[${r.type}] ${r.name}: ${r.status === 'running' ? '⚡ ' + r.currentTask : '💤 대기 중'}`)
+          total: metrics.total,
+          successRate: metrics.successRate,
+          avgTime: metrics.averageTime,
+          schedules: tasks.filter(task => task.status === TaskStatus.Pending || task.status === TaskStatus.InProgress || task.status === TaskStatus.Assigned)
+            .slice(0, 5).map(task => `[${task.executionMode === 'live' ? '실제 AI' : '시뮬레이션'}] ${task.description}`),
         });
       }
     });
@@ -327,7 +394,7 @@ export class PixelOfficeApp {
     const session = this.debateManager.getSession(sessionId);
     if (!session) return;
 
-    this.hud.logSystem(`[Debate] '${session.projectName}' 기술 검토 토론을 시작합니다.`, 'info');
+    this.hud.logSystem(`[시뮬레이션 토론] '${session.projectName}' 검토 시연을 시작합니다.`, 'info');
 
     // 1. Find Participants
     const participants = this.debateManager.getParticipants();
@@ -391,7 +458,7 @@ export class PixelOfficeApp {
       }
     }
 
-    this.hud.logSystem(`[Debate] 토론 종료. 결론: ${runSession.finalConclusion}`, 'success');
+    this.hud.logSystem(`[시뮬레이션 토론] 종료. 예시 결론: ${runSession.finalConclusion}`, 'info');
   }
 }
 

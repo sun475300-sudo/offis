@@ -1,59 +1,65 @@
 import { AgentRole, LLMResponse, LLMTaskDecomposition, TaskPriority } from '../types';
 
-/**
- * LLM Service Layer — Mock + Real API interface.
- * Supports Function Calling (Tool Use) pattern for task decomposition.
- *
- * Swap the implementation to connect to real APIs:
- * - Claude API (Anthropic)
- * - Minimax API
- * - OpenAI-compatible endpoints
- */
+const REQUEST_TIMEOUT_MS = 60_000;
+const MAX_PLAN_TASKS = 8;
+const ROLES = new Set<string>(Object.values(AgentRole));
+const PROVIDERS = new Set(['mock', 'server', 'claude', 'minimax', 'openai']);
+const DEFAULT_MODELS = {
+  claude: 'claude-sonnet-4-20250514',
+  openai: 'gpt-4.1-mini',
+  minimax: 'MiniMax-M4',
+};
 
-// --- Function Calling Tool Definitions ---
-export const TASK_DECOMPOSITION_TOOLS = [
-  {
-    name: 'decompose_tasks',
-    description: 'Break down a user command into individual agent tasks with role assignments.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        tasks: {
-          type: 'array' as const,
-          items: {
-            type: 'object' as const,
-            properties: {
-              agent: {
-                type: 'string' as const,
-                enum: Object.values(AgentRole),
-                description: 'The role of the agent to assign this task to',
-              },
-              task: {
-                type: 'string' as const,
-                description: 'Description of the task to be performed',
-              },
-              priority: {
-                type: 'number' as const,
-                enum: [0, 1, 2, 3],
-                description: 'Task priority: 0=Low, 1=Normal, 2=High, 3=Critical',
-              },
-              dependencies: {
-                type: 'array' as const,
-                items: { type: 'string' as const },
-                description: 'IDs of tasks that must complete before this one',
-              },
-            },
-            required: ['agent', 'task'],
+const WORK_SCOPE = [
+  '당신은 Offis의 문서와 코드 초안 작성·검토 담당자입니다.',
+  '가능한 작업은 제공된 정보를 바탕으로 텍스트 또는 코드 초안을 작성하고 검토하는 것입니다.',
+  '웹 검색, 파일 읽기·쓰기, 코드 실행, 테스트 실행, 배포, 메시지 발송 도구는 없습니다.',
+  '이러한 작업을 실제로 수행했거나 검증했다고 주장하지 마세요.',
+  '요청이 도구 실행을 요구하면 실행 가능한 절차 또는 초안을 작성하고 미실행 사항을 명시하세요.',
+].join('\n');
+
+const PLAN_INSTRUCTIONS = [
+  '사용자 요청을 1~8개의 텍스트/코드 초안 작성 및 검토 단계로 나누세요.',
+  '실제 도구 호출이나 파일 실행 작업을 계획하지 마세요. 필요하면 해당 작업의 절차 문서를 작성하세요.',
+  '다음 구조의 JSON 객체만 반환하세요. 코드 블록, 설명 문장, 주석을 덧붙이지 마세요.',
+  '{"tasks":[{"id":"step-1","agent":"pm","task":"구체적인 초안 작성 작업","priority":1,"dependencies":[]}],"reasoning":"짧은 업무 분담 요약"}',
+  '허용 역할: ' + Object.values(AgentRole).join(', '),
+  'id는 배열 순서대로 step-1, step-2, ... 이어야 합니다.',
+  'priority는 0, 1, 2, 3 중 하나의 정수입니다.',
+  'dependencies에는 이미 앞에 나온 단계 id만 넣으세요. 첫 단계는 빈 배열입니다.',
+  '계획→작성→검토 순서를 권장하며, 검토 단계는 작성 단계에 의존해야 합니다.',
+].join('\n');
+
+/** Retained for integrations that consume the public planning schema. */
+export const TASK_DECOMPOSITION_TOOLS = [{
+  name: 'decompose_tasks',
+  description: 'Plan text/code drafts and reviews only; no tool or file execution.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      tasks: {
+        type: 'array' as const,
+        minItems: 1,
+        maxItems: MAX_PLAN_TASKS,
+        items: {
+          type: 'object' as const,
+          properties: {
+            id: { type: 'string' as const, pattern: '^step-[1-8]$' },
+            agent: { type: 'string' as const, enum: Object.values(AgentRole) },
+            task: { type: 'string' as const, minLength: 1 },
+            priority: { type: 'integer' as const, enum: [0, 1, 2, 3] },
+            dependencies: { type: 'array' as const, items: { type: 'string' as const } },
           },
+          required: ['id', 'agent', 'task', 'priority', 'dependencies'],
         },
       },
-      required: ['tasks'],
     },
+    required: ['tasks'],
   },
-];
+}];
 
 export interface LLMServiceConfig {
-  provider: 'mock' | 'claude' | 'minimax' | 'openai';
+  provider: 'mock' | 'server' | 'claude' | 'minimax' | 'openai';
   apiKey?: string;
   endpoint?: string;
   model?: string;
@@ -61,386 +67,351 @@ export interface LLMServiceConfig {
   maxTokens?: number;
 }
 
+type PlannedTask = LLMTaskDecomposition & {
+  id: string;
+  dependencies: string[];
+  priority: TaskPriority;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function optionalText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  return value.trim() || undefined;
+}
+
+function cancellationError(name: 'AbortError' | 'TimeoutError'): Error {
+  const error = new Error(name === 'TimeoutError'
+    ? 'AI 응답이 60초 안에 도착하지 않아 요청을 중단했습니다.'
+    : 'AI 요청이 취소되었습니다.');
+  error.name = name;
+  return error;
+}
+
+/**
+ * Text generation for draft-producing agents.
+ * Demo is explicit and deterministic. Live failures never become demo output.
+ * Browser builds use the same-origin server provider; keys stay on the server.
+ */
 export class LLMService {
-  private config: LLMServiceConfig;
+  private config: LLMServiceConfig = { provider: 'mock' };
+  private serverMetadata?: { provider: string; model: string };
   private decisionHistory: { prompt: string; decision: string; timestamp: number }[] = [];
 
   constructor(config?: LLMServiceConfig) {
-    // Auto-detect API keys from Vite env variables. Trim so trailing
-    // whitespace or accidental quotes in .env don't break the
-    // Authorization header (which silently 401s).
-    const trim = (k: unknown): string | undefined => {
-      if (typeof k !== 'string') return undefined;
-      const trimmed = k.trim().replace(/^['"]|['"]$/g, '');
-      return trimmed.length > 0 ? trimmed : undefined;
-    };
-    const anthropicKey = trim((import.meta as any).env?.VITE_ANTHROPIC_API_KEY);
-    const openaiKey = trim((import.meta as any).env?.VITE_OPENAI_API_KEY);
-    const minimaxKey = trim((import.meta as any).env?.VITE_MINIMAX_API_KEY);
+    this.configure(config ?? { provider: 'mock' });
+  }
 
-    if (config) {
-      this.config = { ...config, apiKey: trim(config.apiKey) };
-    } else if (anthropicKey) {
-      this.config = { provider: 'claude', apiKey: anthropicKey };
-      console.log('[LLMService] 🟢 Auto-detected Anthropic key — using Claude API');
-    } else if (openaiKey) {
-      this.config = { provider: 'openai', apiKey: openaiKey };
-      console.log('[LLMService] 🟢 Auto-detected OpenAI key — using GPT-4');
-    } else if (minimaxKey) {
-      this.config = { provider: 'minimax', apiKey: minimaxKey };
-      console.log('[LLMService] 🟢 Auto-detected Minimax key — using Minimax API');
+  configure(config: LLMServiceConfig): void {
+    if (!config || !PROVIDERS.has(config.provider)) {
+      throw new Error('지원하지 않는 AI 공급자 설정입니다.');
+    }
+    if (config.temperature !== undefined && (!Number.isFinite(config.temperature)
+      || config.temperature < 0 || config.temperature > 2)) {
+      throw new Error('temperature는 0~2 범위의 숫자여야 합니다.');
+    }
+    if (config.maxTokens !== undefined && (!Number.isInteger(config.maxTokens)
+      || config.maxTokens < 1)) {
+      throw new Error('maxTokens는 양의 정수여야 합니다.');
+    }
+    this.config = {
+      ...config,
+      apiKey: optionalText(config.apiKey)?.replace(/^['"]|['"]$/g, '').trim() || undefined,
+      endpoint: optionalText(config.endpoint),
+      model: optionalText(config.model),
+    };
+    this.serverMetadata = undefined;
+  }
+
+  /** Mode describes the configured execution path, not a verified connection. */
+  getMode(): 'demo' | 'live' {
+    return this.config.provider === 'mock' ? 'demo' : 'live';
+  }
+
+  getPublicConfig(): { provider: string; model?: string; mode: 'demo' | 'live' } {
+    const { provider, model } = this.config;
+    const defaultModel = provider === 'claude' || provider === 'openai' || provider === 'minimax'
+      ? DEFAULT_MODELS[provider] : undefined;
+    return {
+      provider: this.serverMetadata?.provider ?? provider,
+      model: this.serverMetadata?.model ?? model ?? defaultModel,
+      mode: this.getMode(),
+    };
+  }
+
+  async complete(prompt: string, systemPrompt?: string, signal?: AbortSignal): Promise<string> {
+    if (signal?.aborted) throw cancellationError('AbortError');
+    if (typeof prompt !== 'string' || !prompt.trim()) {
+      throw new Error('AI 요청 내용이 비어 있습니다.');
+    }
+    if (systemPrompt !== undefined && typeof systemPrompt !== 'string') {
+      throw new Error('시스템 지침은 문자열이어야 합니다.');
+    }
+
+    const config = this.config;
+    if (config.provider === 'mock') return this.demoOutput(prompt);
+
+    const instructions = WORK_SCOPE + (systemPrompt?.trim() ? '\n\n' + systemPrompt.trim() : '');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    let endpoint: string;
+    let body: Record<string, unknown>;
+
+    if (config.provider === 'server') {
+      // No provider key, model selection, or configurable external URL is sent.
+      endpoint = '/api/offis/complete';
+      body = { prompt, systemPrompt: instructions };
     } else {
-      this.config = { provider: 'mock' };
-      console.log('[LLMService] ⚪ No API key found — running in Mock mode');
+      if (!config.apiKey) {
+        throw new Error('실제 AI 호출에 필요한 API 키가 설정되지 않았습니다. 서버 연결 설정을 확인하세요.');
+      }
+      const model = config.model ?? DEFAULT_MODELS[config.provider];
+      if (config.provider === 'claude') {
+        endpoint = config.endpoint ?? 'https://api.anthropic.com/v1/messages';
+        headers['x-api-key'] = config.apiKey;
+        headers['anthropic-version'] = '2023-06-01';
+        body = {
+          model,
+          max_tokens: config.maxTokens ?? 2048,
+          temperature: config.temperature ?? 0.7,
+          system: instructions,
+          messages: [{ role: 'user', content: prompt }],
+        };
+      } else {
+        endpoint = config.endpoint ?? (config.provider === 'openai'
+          ? 'https://api.openai.com/v1/chat/completions'
+          : 'https://api.minimax.io/v1/text/chatcompletion_v2');
+        headers.Authorization = 'Bearer ' + config.apiKey;
+        body = {
+          model,
+          messages: [
+            { role: 'system', content: instructions },
+            { role: 'user', content: prompt },
+          ],
+          max_completion_tokens: config.maxTokens ?? 2048,
+          ...(config.temperature === undefined ? {} : { temperature: config.temperature }),
+        };
+      }
+    }
+
+    const data = await this.requestJSON(endpoint, headers, body, signal);
+    if (signal?.aborted) throw cancellationError('AbortError');
+    if (!isRecord(data)) throw new Error('AI 응답 객체가 올바르지 않습니다.');
+
+    let text: unknown;
+    if (config.provider === 'server') {
+      text = data.text;
+      if (!optionalText(data.provider) || !optionalText(data.model)) {
+        throw new Error('AI 서버 응답에 공급자 또는 모델 정보가 없습니다.');
+      }
+    } else if (config.provider === 'claude') {
+      text = Array.isArray(data.content)
+        ? data.content.filter(isRecord)
+          .filter(block => block.type === 'text' && typeof block.text === 'string')
+          .map(block => block.text).join('\n')
+        : undefined;
+      if (data.stop_reason === 'max_tokens' || data.stop_reason === 'model_context_window_exceeded') {
+        throw new Error('AI 응답이 길이 제한으로 중단되었습니다. 요청을 줄이거나 출력 한도를 늘려주세요.');
+      }
+      if (data.stop_reason === 'refusal' || data.stop_reason === 'pause_turn' || data.stop_reason === 'tool_use') {
+        throw new Error('AI 공급자가 완전한 텍스트 결과를 반환하지 않았습니다. 거부되거나 추가 실행이 필요한 응답은 완료로 처리하지 않습니다.');
+      }
+    } else {
+      const baseResponse = data.base_resp;
+      if (isRecord(baseResponse) && baseResponse.status_code !== undefined
+        && baseResponse.status_code !== 0) {
+        throw new Error('AI 공급자가 요청 오류를 반환했습니다.');
+      }
+      const choice = Array.isArray(data.choices) ? data.choices[0] : undefined;
+      const message = isRecord(choice) ? choice.message : undefined;
+      text = isRecord(message) ? message.content : undefined;
+      if (isRecord(choice) && choice.finish_reason === 'length') {
+        throw new Error('AI 응답이 길이 제한으로 중단되었습니다. 요청을 줄이거나 출력 한도를 늘려주세요.');
+      }
+      if (isRecord(choice) && (choice.finish_reason === 'content_filter'
+        || choice.finish_reason === 'tool_calls' || choice.finish_reason === 'function_call')) {
+        throw new Error('AI 공급자가 완전한 텍스트 결과를 반환하지 않았습니다. 거부되거나 추가 실행이 필요한 응답은 완료로 처리하지 않습니다.');
+      }
+    }
+
+    if (typeof text !== 'string' || !text.trim()) {
+      throw new Error('AI가 비어 있거나 올바르지 않은 텍스트 응답을 반환했습니다.');
+    }
+    // An in-flight request must not overwrite settings selected during the call.
+    if (config.provider === 'server' && this.config === config) {
+      this.serverMetadata = { provider: (data.provider as string).trim(), model: (data.model as string).trim() };
+    }
+    return text.trim();
+  }
+
+  private async requestJSON(
+    endpoint: string,
+    headers: Record<string, string>,
+    body: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    if (signal?.aborted) throw cancellationError('AbortError');
+    const controller = new AbortController();
+    let rejectCancellation!: (error: Error) => void;
+    const cancelled = new Promise<never>((_, reject) => { rejectCancellation = reject; });
+    const cancel = (name: 'AbortError' | 'TimeoutError') => {
+      if (controller.signal.aborted) return;
+      const error = cancellationError(name);
+      controller.abort(error);
+      rejectCancellation(error);
+    };
+    const onAbort = () => cancel('AbortError');
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => cancel('TimeoutError'), REQUEST_TIMEOUT_MS);
+
+    const request = async (): Promise<unknown> => {
+      let response: Response;
+      try {
+        response = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+      } catch {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        // Do not expose raw provider errors, request bodies, or credentials.
+        throw new Error('AI 네트워크 요청에 실패했습니다. 연결과 서버 상태를 확인하세요.');
+      }
+      if (!response.ok) {
+        throw new Error('AI 요청 실패 (HTTP ' + response.status + '). 서버 연결 설정을 확인하세요.');
+      }
+      try {
+        return await response.json();
+      } catch {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        throw new Error('AI 서버가 올바르지 않은 JSON 응답을 반환했습니다.');
+      }
+    };
+
+    try {
+      if (signal?.aborted) onAbort();
+      return await Promise.race([request(), cancelled]);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
     }
   }
 
-  /**
-   * Real-time decision making for agents
-   */
-  async makeDecision(context: string, options: string[]): Promise<string> {
-    const decision = await this.callLLM(`Context: ${context}\nOptions: ${options.join(', ')}\nChoose the best option and explain why.`);
-    
-    this.decisionHistory.push({
-      prompt: context,
-      decision,
-      timestamp: Date.now(),
-    });
-    
-    if (this.decisionHistory.length > 100) {
-      this.decisionHistory = this.decisionHistory.slice(-100);
+  async decomposeTasks(userPrompt: string, signal?: AbortSignal): Promise<LLMResponse> {
+    if (signal?.aborted) throw cancellationError('AbortError');
+    if (typeof userPrompt !== 'string' || !userPrompt.trim()) {
+      throw new Error('업무 요청 내용이 비어 있습니다.');
     }
-    
+    if (this.getMode() === 'demo') return this.demoPlan(userPrompt.trim());
+
+    const output = await this.complete(
+      JSON.stringify({ request: userPrompt.trim() }),
+      PLAN_INSTRUCTIONS,
+      signal,
+    );
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(output);
+    } catch {
+      throw new Error('AI 업무 계획이 유효한 JSON이 아닙니다.');
+    }
+    if (!isRecord(parsed) || !Array.isArray(parsed.tasks)
+      || parsed.tasks.length < 1 || parsed.tasks.length > MAX_PLAN_TASKS) {
+      throw new Error('AI 업무 계획에는 1~8개의 작업이 필요합니다.');
+    }
+    if (parsed.reasoning !== undefined && typeof parsed.reasoning !== 'string') {
+      throw new Error('AI 업무 계획의 분담 요약은 문자열이어야 합니다.');
+    }
+
+    const earlierIds = new Set<string>();
+    const tasks: PlannedTask[] = parsed.tasks.map((raw: unknown, index: number) => {
+      if (!isRecord(raw)) throw new Error('AI 업무 계획에 올바르지 않은 작업이 있습니다.');
+      const id = 'step-' + (index + 1);
+      if (raw.id !== undefined && raw.id !== id) {
+        throw new Error('작업 id는 배열 순서대로 step-1부터 지정해야 합니다.');
+      }
+      if (typeof raw.agent !== 'string' || !ROLES.has(raw.agent)) {
+        throw new Error('AI 업무 계획에 허용되지 않은 직원 역할이 있습니다.');
+      }
+      if (typeof raw.task !== 'string' || !raw.task.trim()) {
+        throw new Error('AI 업무 계획에 비어 있는 작업 내용이 있습니다.');
+      }
+      const priority = raw.priority === undefined ? TaskPriority.Normal : raw.priority;
+      if (typeof priority !== 'number' || !Number.isInteger(priority) || priority < 0 || priority > 3) {
+        throw new Error('작업 우선순위는 0~3 범위의 정수여야 합니다.');
+      }
+      const dependencies: unknown = raw.dependencies === undefined
+        ? (index === 0 ? [] : ['step-' + index])
+        : raw.dependencies;
+      if (!Array.isArray(dependencies)
+        || dependencies.some(dependency => typeof dependency !== 'string' || !earlierIds.has(dependency))
+        || new Set(dependencies).size !== dependencies.length) {
+        throw new Error('작업 의존성에는 중복 없이 앞선 단계 id만 지정할 수 있습니다.');
+      }
+      earlierIds.add(id);
+      return {
+        id,
+        agent: raw.agent as AgentRole,
+        task: raw.task.trim(),
+        priority: priority as TaskPriority,
+        dependencies: [...dependencies] as string[],
+      };
+    });
+    return {
+      tasks,
+      reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning.trim() : '문서·코드 초안 작성 및 검토 계획',
+      confidence: 0, // No calibrated confidence or execution success is inferred.
+    };
+  }
+
+  private demoPlan(prompt: string): LLMResponse {
+    const tasks: PlannedTask[] = [
+      { id: 'step-1', agent: AgentRole.PM, task: '[체험] 요청의 목적·범위·산출물 형식을 정리하는 계획 예시: ' + prompt, priority: TaskPriority.High, dependencies: [] },
+      { id: 'step-2', agent: AgentRole.Backend, task: '[체험] 앞 단계의 계획을 바탕으로 문서 또는 코드 초안의 예시 구성 작성', priority: TaskPriority.Normal, dependencies: ['step-1'] },
+      { id: 'step-3', agent: AgentRole.QA, task: '[체험] 초안의 누락 항목과 실제 실행이 필요한 사항을 정리하는 검토 예시', priority: TaskPriority.Normal, dependencies: ['step-2'] },
+    ];
+    return { tasks, reasoning: '[체험] 고정된 계획→작성→검토 흐름입니다. 실제 AI 호출이나 도구 실행이 아닙니다.', confidence: 0 };
+  }
+
+  private demoOutput(prompt: string): string {
+    return [
+      '[체험] 샘플 산출물',
+      '',
+      '이 내용은 화면과 업무 흐름을 확인하기 위한 고정 예시이며 실제 AI가 생성한 결과가 아닙니다.',
+      '웹 검색, 파일 작업, 코드 실행, 테스트, 배포는 수행하지 않았습니다.',
+      '',
+      '## 요청 내용',
+      prompt.slice(0, 1500),
+      '',
+      '## 예시 구성',
+      '1. 계획: 목적, 입력 자료, 산출물 형식과 확인할 내용을 정리합니다.',
+      '2. 작성: 계획에 맞는 문서 또는 코드 초안의 구성을 제시합니다.',
+      '3. 검토: 요구사항 누락과 사람이 실행·확인할 항목을 남깁니다.',
+    ].join('\n');
+  }
+
+  async makeDecision(context: string, options: string[]): Promise<string> {
+    const decision = await this.complete(
+      'Context: ' + context + '\nOptions: ' + options.join(', ') + '\nChoose an option and give a brief explanation.',
+    );
+    this.decisionHistory.push({ prompt: context, decision, timestamp: Date.now() });
+    this.decisionHistory = this.decisionHistory.slice(-100);
     return decision;
   }
 
-  /**
-   * Analyze code and provide suggestions
-   */
   async analyzeCode(code: string, language: string): Promise<string> {
-    return await this.callLLM(`Analyze this ${language} code and provide improvement suggestions:\n\n${code.slice(0, 2000)}`);
+    return this.complete('Review this ' + language + ' code as text. Do not claim it was executed.\n\n' + code.slice(0, 2000));
   }
 
-  /**
-   * Generate agent response based on personality
-   */
-  generateAgentResponse(agentId: string, message: string, personality: string): string {
-    const templates = {
-      'architect': [`분석 완료. 구조적으로 개선이 필요합니다.`, `시스템 설계 관점에서 검토结果表明...`],
-      'security': [`보안 취약점을 발견했습니다.`, `코드审计结果: 위험 요소 감지`],
-      'performance': [`성능 최적화가 필요합니다.`, `프로파일링 결과: 병목 구간 확인`],
-      'developer': [`작업 진행중입니다.`, `구현 완료 phases...`],
-    };
-    
-    const type = agentId.split('-')[0] as keyof typeof templates;
-    const responses = templates[type] || ['처리중입니다.', '확인했습니다.'];
-    return responses[Math.floor(Math.random() * responses.length)];
+  /** Legacy synchronous UI acknowledgement; never a generated work result. */
+  generateAgentResponse(agentId: string, _message: string, _personality: string): string {
+    return (this.getMode() === 'demo' ? '[체험] ' : '[상태 안내] ')
+      + agentId + ': 결과 생성 전입니다. 완료 여부는 업무 결과에서 확인하세요.';
   }
 
-  /**
-   * Get decision history
-   */
   getDecisionHistory(): typeof this.decisionHistory {
-    return this.decisionHistory;
-  }
-
-  private async callLLM(prompt: string): Promise<string> {
-    switch (this.config.provider) {
-      case 'claude':
-        return await this.callClaudeSimple(prompt);
-      case 'openai':
-        return await this.callOpenAI(prompt);
-      case 'minimax':
-        return await this.callMinimaxSimple(prompt);
-      default:
-        return this.mockResponse(prompt);
-    }
-  }
-
-  private async callClaudeSimple(prompt: string): Promise<string> {
-    if (!this.config.apiKey) return this.mockResponse(prompt);
-
-    try {
-      const response = await fetch(this.config.endpoint || 'https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': this.config.apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: this.config.model || 'claude-sonnet-4-20250514',
-          max_tokens: this.config.maxTokens || 512,
-          // ?? so an explicit `0` (deterministic) isn't replaced by 0.7.
-          temperature: this.config.temperature ?? 0.7,
-          messages: [{ role: 'user', content: prompt }],
-        }),
-      });
-
-      if (!response.ok) {
-        // Log non-2xx so dev can see rate-limit / auth failures instead
-        // of silently degrading to mock output.
-        console.warn(`[LLMService] Claude API ${response.status} ${response.statusText}`);
-        return this.mockResponse(prompt);
-      }
-      const data = await response.json();
-      return data.content?.[0]?.text || this.mockResponse(prompt);
-    } catch (e) {
-      console.warn('[LLMService] Claude API call failed:', e);
-      return this.mockResponse(prompt);
-    }
-  }
-
-  private async callOpenAI(prompt: string): Promise<string> {
-    if (!this.config.apiKey) return this.mockResponse(prompt);
-
-    try {
-      const response = await fetch(this.config.endpoint || 'https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: this.config.model || 'gpt-4',
-          messages: [{ role: 'user', content: prompt }],
-          temperature: this.config.temperature ?? 0.7,
-        }),
-      });
-
-      if (!response.ok) {
-        console.warn(`[LLMService] OpenAI API ${response.status} ${response.statusText}`);
-        return this.mockResponse(prompt);
-      }
-      const data = await response.json();
-      return data.choices?.[0]?.message?.content || this.mockResponse(prompt);
-    } catch (e) {
-      console.warn('[LLMService] OpenAI API call failed:', e);
-      return this.mockResponse(prompt);
-    }
-  }
-
-  private async callMinimaxSimple(prompt: string): Promise<string> {
-    if (!this.config.apiKey) return this.mockResponse(prompt);
-
-    try {
-      const response = await fetch(this.config.endpoint || 'https://api.minimax.chat/v1/text/chatcompletion_pro', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: this.config.model || 'abab6.5s-chat',
-          messages: [{ role: 'user', content: prompt }],
-        }),
-      });
-
-      if (!response.ok) {
-        console.warn(`[LLMService] Minimax API ${response.status} ${response.statusText}`);
-        return this.mockResponse(prompt);
-      }
-      const data = await response.json();
-      return data.choices?.[0]?.message?.content || this.mockResponse(prompt);
-    } catch (e) {
-      console.warn('[LLMService] Minimax API call failed:', e);
-      return this.mockResponse(prompt);
-    }
-  }
-
-  private mockResponse(prompt: string): string {
-    const responses = [
-      '분석 완료. 작업을 진행하겠습니다.',
-      '컨텍스트를 이해했습니다. 다음 단계로 이동합니다.',
-      '검토 결과 문제없음. 처리를 계속합니다.',
-      '결정 완료. 실행을 시작합니다.',
-    ];
-    return responses[Math.floor(Math.random() * responses.length)];
-  }
-
-  /**
-   * Parse a natural language command into structured tasks.
-   * Uses Function Calling pattern for deterministic output.
-   */
-  async decomposeTasks(userPrompt: string): Promise<LLMResponse> {
-    switch (this.config.provider) {
-      case 'claude':
-        return this.callClaudeAPI(userPrompt);
-      case 'minimax':
-        return this.callMinimaxAPI(userPrompt);
-      case 'mock':
-      default:
-        return this.mockDecomposition(userPrompt);
-    }
-  }
-
-  // =============================================================
-  // Claude API Integration (Function Calling / Tool Use)
-  // =============================================================
-  private async callClaudeAPI(userPrompt: string): Promise<LLMResponse> {
-    if (!this.config.apiKey) {
-      console.warn('[LLMService] No API key configured, falling back to mock');
-      return this.mockDecomposition(userPrompt);
-    }
-
-    const endpoint = this.config.endpoint || 'https://api.anthropic.com/v1/messages';
-    const model = this.config.model || 'claude-sonnet-4-20250514';
-
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': this.config.apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: 1024,
-          system: `You are a task decomposition agent. Given a user command, break it down into individual tasks and assign each to the appropriate agent role. Available roles: ${Object.values(AgentRole).join(', ')}. Use the decompose_tasks tool to return structured results.`,
-          tools: TASK_DECOMPOSITION_TOOLS,
-          messages: [{ role: 'user', content: userPrompt }],
-        }),
-      });
-
-      const data = await response.json();
-      return this.parseClaudeResponse(data);
-    } catch (err) {
-      console.error('[LLMService] Claude API error:', err);
-      return this.mockDecomposition(userPrompt);
-    }
-  }
-
-  private parseClaudeResponse(data: any): LLMResponse {
-    try {
-      const toolUseBlock = data.content?.find((b: any) => b.type === 'tool_use');
-      if (toolUseBlock?.input?.tasks) {
-        return {
-          tasks: toolUseBlock.input.tasks as LLMTaskDecomposition[],
-          reasoning: data.content?.find((b: any) => b.type === 'text')?.text || '',
-          confidence: 0.9,
-        };
-      }
-    } catch {
-      // fall through
-    }
-    return { tasks: [], reasoning: 'Failed to parse response', confidence: 0 };
-  }
-
-  // =============================================================
-  // Minimax API Integration (placeholder)
-  // =============================================================
-  private async callMinimaxAPI(userPrompt: string): Promise<LLMResponse> {
-    if (!this.config.apiKey) {
-      return this.mockDecomposition(userPrompt);
-    }
-
-    const endpoint = this.config.endpoint || 'https://api.minimax.chat/v1/text/chatcompletion_v2';
-
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: this.config.model || 'abab6.5-chat',
-          messages: [
-            {
-              role: 'system',
-              content: `Break down user commands into JSON task arrays. Each task: {"agent":"role","task":"description","priority":0-3}. Roles: ${Object.values(AgentRole).join(', ')}`,
-            },
-            { role: 'user', content: userPrompt },
-          ],
-          tools: TASK_DECOMPOSITION_TOOLS,
-        }),
-      });
-
-      const data = await response.json();
-      return this.parseMinimaxResponse(data);
-    } catch (err) {
-      console.error('[LLMService] Minimax API error:', err);
-      return this.mockDecomposition(userPrompt);
-    }
-  }
-
-  private parseMinimaxResponse(data: any): LLMResponse {
-    try {
-      const message = data.choices?.[0]?.message;
-      if (message?.tool_calls?.[0]?.function?.arguments) {
-        const args = JSON.parse(message.tool_calls[0].function.arguments);
-        return { tasks: args.tasks, reasoning: '', confidence: 0.85 };
-      }
-    } catch {
-      // fall through
-    }
-    return { tasks: [], reasoning: 'Failed to parse Minimax response', confidence: 0 };
-  }
-
-  // =============================================================
-  // Smart Mock — keyword-based task decomposition for offline dev
-  // =============================================================
-  private async mockDecomposition(userPrompt: string): Promise<LLMResponse> {
-    const prompt = userPrompt.toLowerCase();
-    const tasks: LLMTaskDecomposition[] = [];
-
-    // Frontend keywords
-    if (this.matchAny(prompt, ['웹사이트', 'ui', '프론트엔드', 'frontend', '페이지', '컴포넌트', 'react', 'css', '레이아웃', '디자인', '그려', '만들어'])) {
-      tasks.push({ agent: AgentRole.Frontend, task: this.extractTask(prompt, 'frontend'), priority: TaskPriority.Normal });
-    }
-
-    // Backend keywords
-    if (this.matchAny(prompt, ['서버', 'api', '백엔드', 'backend', '데이터베이스', 'db', '인증', '로직', '엔진', '데이터'])) {
-      tasks.push({ agent: AgentRole.Backend, task: this.extractTask(prompt, 'backend'), priority: TaskPriority.Normal });
-    }
-
-    // Design keywords
-    if (this.matchAny(prompt, ['디자인', '이미지', '배너', '로고', '아이콘', '일러스트', 'design', 'banner'])) {
-      tasks.push({ agent: AgentRole.Designer, task: this.extractTask(prompt, 'design'), priority: TaskPriority.Normal });
-    }
-
-    // PM keywords
-    if (this.matchAny(prompt, ['기획', '문서', '스펙', '요구사항', '일정', 'pm', 'planning', '보고서', '일정관리'])) {
-      tasks.push({ agent: AgentRole.PM, task: this.extractTask(prompt, 'pm'), priority: TaskPriority.High });
-    }
-
-    // QA keywords
-    if (this.matchAny(prompt, ['테스트', 'qa', '검증', 'test', '버그', 'quality', '확인', '검수'])) {
-      tasks.push({ agent: AgentRole.QA, task: this.extractTask(prompt, 'qa'), priority: TaskPriority.Normal });
-    }
-
-    // DevOps keywords
-    if (this.matchAny(prompt, ['배포', 'deploy', 'ci/cd', '인프라', 'docker', 'devops', '서버 설정'])) {
-      tasks.push({ agent: AgentRole.DevOps, task: this.extractTask(prompt, 'devops'), priority: TaskPriority.Normal });
-    }
-
-    // Fallback: if nothing matched, assign to PM for analysis
-    if (tasks.length === 0) {
-      tasks.push({ agent: AgentRole.PM, task: `분석 필요: ${userPrompt}`, priority: TaskPriority.Normal });
-    }
-
-    return {
-      tasks,
-      reasoning: `[Mock] Decomposed "${userPrompt}" into ${tasks.length} task(s) by keyword matching`,
-      confidence: 0.7,
-    };
-  }
-
-  private matchAny(text: string, keywords: string[]): boolean {
-    return keywords.some(kw => text.includes(kw));
-  }
-
-  private extractTask(prompt: string, domain: string): string {
-    // Simple: return the full prompt tagged with domain context
-    const domainLabels: Record<string, string> = {
-      frontend: 'Frontend 작업',
-      backend: 'Backend 작업',
-      design: '디자인 작업',
-      pm: '기획/관리 작업',
-      qa: 'QA/테스트 작업',
-      devops: 'DevOps 작업',
-    };
-    return `${domainLabels[domain] || domain}: ${prompt}`;
+    return this.decisionHistory.map(entry => ({ ...entry }));
   }
 }
