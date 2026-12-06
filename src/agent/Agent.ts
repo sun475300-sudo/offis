@@ -11,6 +11,7 @@ import {
   IPathfinder,
   ITilemap,
   TaskInfo,
+  TaskStatus,
   Vec2,
 } from '../types';
 import { BTNode } from './BehaviorTree';
@@ -138,6 +139,34 @@ export class Agent {
     }
   }
 
+  /** Complete visual work only after the managed executor stored a result. */
+  finishExternalTask(taskId: string): boolean {
+    const task = this.currentTask;
+    if (!task || task.id !== taskId || !task.managedExecution ||
+        task.status !== TaskStatus.Completed || !task.output?.trim()) return false;
+    this.eventBus.emit(EventType.AgentFinishedWork, { agentId: this.id, taskId });
+    this.currentTask = null;
+    this.progress = 0;
+    this.moveTarget = null;
+    this.avoidanceOffset = { x: 0, y: 0 };
+    const home = this.pathfinder.findPath(this.gridCell, this.homeDesk);
+    this.path = home.found ? home.path.slice(1) : [];
+    this.setState(this.path.length ? AgentState.Returning : AgentState.Idle);
+    return true;
+  }
+
+  /** Cancelled/failed work must release its visual reservation as well. */
+  releaseTask(taskId: string): boolean {
+    if (this.currentTask?.id !== taskId) return false;
+    this.currentTask = null;
+    this.progress = 0;
+    this.path = [];
+    this.moveTarget = null;
+    this.avoidanceOffset = { x: 0, y: 0 };
+    this.setState(AgentState.Idle);
+    return true;
+  }
+
   applyAvoidanceOffset(offset: Vec2): void {
     this.avoidanceOffset = offset;
   }
@@ -176,6 +205,12 @@ export class Agent {
 
     // Process work progress
     if (this.state === AgentState.Working && this.currentTask) {
+      if (this.currentTask.managedExecution) {
+        // The model may still be running long after the animation's estimate.
+        // Only finishExternalTask() may release managed work successfully.
+        this.progress = this.currentTask.progress;
+        return;
+      }
       const workRate = 1.0 / this.currentTask.estimatedDuration;
       this.progress = Math.min(1.0, this.progress + workRate * deltaTime);
 
@@ -273,6 +308,7 @@ export class Agent {
 
   private completeTask(): void {
     if (this.currentTask) {
+      if (this.currentTask.managedExecution) return;
       this.eventBus.emit(EventType.TaskCompleted, {
         agentId: this.id,
         taskId: this.currentTask.id,

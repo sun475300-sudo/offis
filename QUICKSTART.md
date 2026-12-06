@@ -1,83 +1,42 @@
-# Offis — 1분 시작 가이드
+# Offis 실행 가이드
 
-> AI 직원 5명이 기다리고 있습니다. 지금 바로 채용하세요.
-
----
-
-## ⚡ 30초 설치
+## 1. 설치하고 체험하기
 
 ```bash
-git clone https://github.com/sun475300-sudo/offis.git
-cd offis
-npm install
+npm ci
 npm run dev
 ```
 
-브라우저에서 `http://localhost:5173` 열기 (또는 Electron 앱 자동 실행)
+**http://127.0.0.1:3000** 에 접속합니다. 업무 입력란에 요청을 쓰고 실행하면 역할별 작업 카드와 체험 산출물을 확인할 수 있습니다. 체험은 고정 예시이며 실제 AI 호출은 없습니다.
 
----
+## 2. 실제 AI 사용
 
-## 🎮 첫 명령 (30초)
+`.env.example`을 `.env`로 복사한 뒤 공급자·모델·API 키를 입력합니다.
 
-입력창에 아무 자연어나 입력하세요:
-
-```
-신규 AI 카메라 앱 출시를 위한 마케팅 콘텐츠 패키지 만들어줘
-```
-
-화면에서:
-- 픽셀 오피스의 에이전트들이 각자 자리에서 움직이기 시작
-- 우측 패널에 작업 진행 상황 실시간 표시
-- 완료 시 결과 파일 목록 안내
-
----
-
-## 🛠️ 핵심 CLI 명령어 5개
-
-| 명령 | 설명 |
-|------|------|
-| `/agents` | 현재 AI 직원 상태 확인 |
-| `/tasks` | 진행 중인 태스크 목록 |
-| `/github owner/repo 42` | PR #42 자동 리뷰 시작 |
-| `/skill sns --source "URL"` | SNS 콘텐츠 일괄 생성 |
-| `/skill landing --topic "제품명"` | 랜딩 페이지 즉시 생성 |
-
----
-
-## 🤖 AI 직원 명단
-
-```
-비서    → 모든 요청의 첫 수신자. 작업 분배 담당
-리서처  → 시장 조사, 경쟁사 분석
-분석가  → 데이터 해석, 인사이트 도출
-작성자  → 블로그·SNS·제안서·HTML 생성
-운영자  → 자동화·배포·스킬 패키징
+```dotenv
+OFFIS_LLM_PROVIDER=openai
+OFFIS_LLM_MODEL=YOUR_ENABLED_MODEL_ID
+OPENAI_API_KEY=YOUR_LOCAL_API_KEY
 ```
 
----
+서버를 재시작하고 화면에서 설정 확인 → 실제 AI 모드 → 업무 제출 순서로 사용합니다. 키는 서버에서만 읽으며, 화면에 입력하지 않습니다. 설정됨 표시는 실제 요청 성공과 다릅니다.
 
-## 📦 내장 스킬 4개
+실제 모드는 공급자 사용료가 발생할 수 있습니다. 최대 8개 단계, 기본 호출당 4,096토큰, 서버 요청 제한 60초입니다.
+
+## 3. 결과 받기
+
+작업 카드에서 본문·오류를 확인하고 Markdown 또는 JSON으로 저장합니다. 실패한 작업은 원인을 해결한 뒤 재시도할 수 있습니다. 생성 코드는 초안이며 자동으로 실행하거나 저장소에 적용하지 않습니다.
+
+## 4. 확인 명령
 
 ```bash
-/skill video-essencer --url "https://youtu.be/..."   # 영상 → 5종 콘텐츠
-/skill proposal --topic "아이디어"                    # 완성형 제안서
-/skill landing --topic "제품명"                       # HTML 랜딩 페이지
-/skill sns --source "URL 또는 주제"                   # SNS 6개 플랫폼 포스팅
+npm test
+npm run build
+npm run preview
 ```
 
----
+미리보기는 **http://127.0.0.1:4173** 입니다. Windows 설치형 파일 실행은 이번에 검증하지 않았고, 실제 AI는 로컬 dev/preview 서버에서 사용합니다.
 
-## 🔑 LLM 연동 (선택)
+업무 기록은 현재 창에 유지됩니다. 창을 닫거나 새로고침하기 전 결과를 다운로드하세요. 기존 러너·부하 테스트 메뉴는 시뮬레이션입니다.
 
-실제 AI 응답을 받으려면 `.env` 파일 생성:
-
-```env
-ANTHROPIC_API_KEY=sk-ant-...
-GITHUB_TOKEN=ghp_...          # GitHub 워크플로 사용 시
-```
-
-설정 없이도 Mock 모드로 시뮬레이션 동작합니다.
-
----
-
-더 자세한 내용은 [OPERATIONS.md](./OPERATIONS.md) 참조.
+상세 범위와 다음 개발 항목: [README](README.md)

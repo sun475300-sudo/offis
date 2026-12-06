@@ -15,6 +15,7 @@ import { AgentRole, AgentState, EventType, TaskPriority, TaskStatus } from '../t
 import { testSuite, StressTestConfig } from '../services/TestSuite';
 import { agentPersona, taskQueue, snippetManager, themeManager, configManager, resourceMonitor, collaborationHub } from '../services/FeatureServices';
 import { getHarness, getHarnessSummary, buildSystemPrompt, sessionManager } from '../services/AgentHarness';
+import { getTaskMetrics } from '../ui/TaskWorkspace';
 
 export interface CLIContext {
   agentManager: AgentManager;
@@ -38,6 +39,12 @@ export interface CLIContext {
   runDebateWithVisualization: (id: string) => Promise<void>;
   startCodeReview: (code: string, projectName: string) => Promise<void>;
   updateTestDashboard: () => void;
+}
+
+function requireDemoMode(ctx: CLIContext): void {
+  if (ctx.orchestrator.getLLMStatus().mode === 'live') {
+    throw new Error('이 명령은 시뮬레이션 전용입니다. 진행 중인 업무를 마친 뒤 실행 모드를 시뮬레이션으로 바꾸세요.');
+  }
 }
 
 export function registerAllCommands(ctx: CLIContext): void {
@@ -74,8 +81,9 @@ export function registerAllCommands(ctx: CLIContext): void {
       const report = orchestrator.getTaskReport();
       return [
         `Agents: ${agents.length} total | ${idle} idle | ${working} working | ${moving} moving`,
-        `Tasks: ${report.completed} done | ${report.pending} pending | ${report.inProgress} active`,
-        `FPS: 60 (dummy)`, // Real FPS handled in main.ts logic for now or passed in
+        `Tasks: ${report.completed} done | ${report.pending} pending | ${report.inProgress} active | ${report.failed} failed`,
+        `실행 모드: ${orchestrator.getLLMStatus().mode === 'live' ? '실제 AI' : '시뮬레이션'}`,
+        '실제 AI 결과와 시뮬레이션은 업무 카드에서 구분됩니다.',
       ].join('\n');
     },
   });
@@ -123,9 +131,10 @@ export function registerAllCommands(ctx: CLIContext): void {
   cliEngine.registerCommand({
     name: 'meeting',
     aliases: ['m', '회의'],
-    description: 'Call a meeting (standup|review|planning|video)',
+    description: '회의실 이동 시뮬레이션 (standup|review|planning|video)',
     usage: '/meeting <standup|review|planning|video> [role1,role2]',
     handler: async (args) => {
+      requireDemoMode(ctx);
       const typeMap: Record<string, MeetingType> = {
         standup: MeetingType.StandUp,
         review: MeetingType.CodeReview,
@@ -162,7 +171,7 @@ export function registerAllCommands(ctx: CLIContext): void {
         } else {
           logSystem(`🤝 회의실 활성화: ${meetingType} (${meeting.participants.length}명)`, 'system');
         }
-        return `Meeting started: ${meeting.type} with ${meeting.participants.length} participants`;
+        return `[시뮬레이션] ${meeting.type} 회의실 이동: ${meeting.participants.length}명. 실제 화상회의 연결은 없습니다.`;
       }
       return 'Could not start meeting (no available room or insufficient agents)';
     },
@@ -171,14 +180,15 @@ export function registerAllCommands(ctx: CLIContext): void {
   cliEngine.registerCommand({
     name: 'pair',
     aliases: ['pp', '페어'],
-    description: 'Start pair programming',
+    description: '페어 프로그래밍 배치 시뮬레이션',
     usage: '/pair <driver-role> <navigator-role>',
     handler: async (args) => {
+      requireDemoMode(ctx);
       const driver = (args[0] || 'frontend') as AgentRole;
       const navigator = (args[1] || 'backend') as AgentRole;
       const session = collaborationSystem.startPairProgramming(driver, navigator, 'Collaborative coding session');
       if (session) {
-        return `Pair programming: ${session.driverId} (driver) + ${session.navigatorId} (navigator)`;
+        return `[시뮬레이션] Pair programming: ${session.driverId} (driver) + ${session.navigatorId} (navigator)`;
       }
       return 'Could not start pair session (no idle agents for given roles)';
     },
@@ -196,11 +206,15 @@ function registerTestCommands(ctx: CLIContext): void {
   cliEngine.registerCommand({
     name: 'test',
     aliases: ['스트레스', '부하'],
-    description: 'Run stress test on the system',
+    description: '화면 부하 시뮬레이션 (실제 AI 호출 없음)',
     usage: '/test [agents] [concurrent] [duration]',
     handler: async (args) => {
+      requireDemoMode(ctx);
       const agentTarget = parseInt(args[0]) || 30;
       const taskCount = parseInt(args[1]) || 50;
+      if (agentTarget < 1 || agentTarget > 100 || taskCount < 1 || taskCount > 200) {
+        throw new Error('시뮬레이션 범위: 직원 1~100명, 작업 1~200건.');
+      }
       
       logSystem(`🔧 시각적 부하 테스트 시작: 목표 에이전트 ${agentTarget}명, 작업 ${taskCount}개`, 'system');
       toastManager.info('Stress Test', `시각적 부하 테스트 스폰 중...`);
@@ -238,46 +252,49 @@ function registerTestCommands(ctx: CLIContext): void {
       const taskService = (orchestrator as any).taskService;
       if (taskService) {
          const tasks = taskService.createTasksFromDecomposition(mockDecompositions);
+         tasks.forEach((task: { executionMode?: 'demo' | 'live' }) => { task.executionMode = 'demo'; });
          (orchestrator as any).eventBus.emit(EventType.TasksParsed, { tasks, reasoning: "Visual Load Test Triggered" });
          orchestrator.dispatchPendingTasks();
       }
       
       ctx.updateTestDashboard();
-      return `테스트 시작: 화면에 ${agentTarget}명의 에이전트가 생성되어 ${taskCount}개의 태스크를 병렬로 처리하기 시작합니다.`;
+      return `[시뮬레이션] 직원 ${agentTarget}명, 예시 작업 ${taskCount}건을 배치했습니다. 실제 AI 호출·코드 실행·품질 검증 결과는 아닙니다.`;
     },
   });
 
   cliEngine.registerCommand({
     name: 'runner',
     aliases: ['test-run', '테스트'],
-    description: 'Submit code to test runner or start feedback loop',
+    description: '가상 러너·피드백 루프 시뮬레이션',
     usage: '/runner [loop]',
     handler: async (args) => {
+      requireDemoMode(ctx);
+      logSystem('[시뮬레이션] 러너 결과는 생성된 예시입니다. 실제 컴퓨터에서 코드를 실행하지 않습니다.', 'info');
       const runners = runnerManager.getActiveRunners();
       if (runners.length === 0) return 'No active test runners available';
 
       if (args[0] === 'loop') {
         const loop = await runnerManager.startFeedbackLoop('office-app', 'const app = new PixelOffice();', runners[0].id, { minFps: 55, maxFrameDrop: 0.02 });
-        toastManager.info('Feedback Loop', `피드백 루프 시작: ${loop.id}`);
-        chatSystem.sendSystemMessage(`CI/CD 피드백 루프가 시작되었습니다 (${loop.id})`);
+        toastManager.info('시뮬레이션', `예시 피드백 루프 시작: ${loop.id}`);
+        chatSystem.sendSystemMessage(`[시뮬레이션] 예시 피드백 루프가 시작되었습니다 (${loop.id})`);
 
         runnerManager.runFeedbackCycle(loop.id).then(result => {
           const status = result.state === FeedbackLoopState.Complete ? 'success' : 'failed';
-          toastManager[status === 'success' ? 'success' : 'error']('Feedback Loop', `루프 완료: ${result.iteration}회 반복`);
-          chatSystem.sendSystemMessage(`피드백 루프 ${status}: ${result.iteration}회 반복`);
+          toastManager[status === 'success' ? 'success' : 'error']('시뮬레이션', `예시 루프 종료: ${result.iteration}회 반복`);
+          chatSystem.sendSystemMessage(`[시뮬레이션] 예시 루프 ${status}: ${result.iteration}회 반복`);
         }).catch(err => {
           const msg = err instanceof Error ? err.message : String(err);
-          toastManager.error('Feedback Loop', `루프 실패: ${msg}`);
-          chatSystem.sendSystemMessage(`피드백 루프 오류: ${msg}`);
+          toastManager.error('시뮬레이션', `예시 루프 오류: ${msg}`);
+          chatSystem.sendSystemMessage(`[시뮬레이션] 예시 루프 오류: ${msg}`);
         });
 
-        return `Feedback loop started: ${loop.id}`;
+        return `[시뮬레이션] Feedback loop started: ${loop.id}`;
       }
 
       const runner = runners.find(r => r.status === 'idle') || runners[0];
-      toastManager.info('Test Runner', `${runner.name}에서 테스트 실행 중...`);
+      toastManager.info('시뮬레이션', `${runner.name} 가상 테스트 예시 생성 중...`);
       const result = await runnerManager.submitTest(runner.id, 'test code');
-      return `Runner: ${runner.name} | Status: ${result.status}`;
+      return `[시뮬레이션] Runner: ${runner.name} | 예시 결과: ${result.status}`;
     },
   });
 }
@@ -317,7 +334,7 @@ function registerMetaSkillCommands(ctx: CLIContext) {
   cliEngine.registerCommand({
     name: 'blueprint',
     aliases: ['설계', 'bp'],
-    description: '에이전트 시스템 설계 문서 자동 생성 (jangpm blueprint 스킬)',
+    description: '현재 구성으로 설계 템플릿 출력',
     usage: '/blueprint <시스템명> [목표]',
     handler: async (args) => {
       const systemName = args[0] || '현재 오피스 시스템';
@@ -347,10 +364,10 @@ function registerMetaSkillCommands(ctx: CLIContext) {
         `  5. GitHubService  — PR diff 및 저장소 분석`,
         `  6. LLMService     — 자연어 명령 분해`,
         ``,
-        `▶ 검증 체크리스트`,
-        `  ☑ 에이전트 스폰 → 경로탐색 → 작업 → 복귀`,
-        `  ☑ 태스크 큐 → 우선순위 → 배정 → 완료`,
-        `  ☑ 이벤트 버스 → UI 업데이트`,
+        `▶ 확인할 항목 (자동 검증 결과가 아닌 설계 템플릿)`,
+        `  □ 에이전트 스폰 → 경로탐색 → 작업 → 복귀`,
+        `  □ 태스크 큐 → 우선순위 → 배정 → 완료`,
+        `  □ 실제 결과 본문과 오류 표시 확인`,
         ``,
         `→ 다음 단계: /deep-dive 로 상세 스펙 구체화`,
       ];
@@ -362,30 +379,21 @@ function registerMetaSkillCommands(ctx: CLIContext) {
   cliEngine.registerCommand({
     name: 'deep-dive',
     aliases: ['dive', '스펙', 'dd'],
-    description: '구조화된 인터뷰로 기능 스펙 문서 생성 (jangpm deep-dive 스킬)',
+    description: '기능 설계 질문 템플릿 출력',
     usage: '/deep-dive <기능명>',
     handler: async (args) => {
-      const feature = args.join(' ') || 'Meeting Room 실시간 협업';
+      const feature = args.join(' ') || '새 기능';
       logSystem(`🔍 Deep-Dive 스킬 시작: "${feature}"`, 'system');
 
       const questions = [
+        `기능 설계 질문 템플릿: ${feature}`,
+        `아래 답변을 작성해 업무로 제출하면 선택한 실행 모드에서 처리합니다.`,
         `Q1. 이 기능을 사용하는 주요 사용자는 누구인가?`,
-        `  → 멀티에이전트 오케스트레이션 대시보드 운영자`,
         `Q2. 핵심 성공 지표는?`,
-        `  → 에이전트 회의 참가율 > 80%, 태스크 완료 시간 < 3s`,
         `Q3. 엣지케이스 및 실패 시나리오는?`,
-        `  → 에이전트 없음 시: 스탠드업 건너뜀, 타임아웃: 5분 자동 해제`,
         `Q4. 기술 제약 조건은?`,
-        `  → PixiJS 캔버스 좌표계 동기화, 60fps 유지 필수`,
-        `Q5. 우선순위 (MoSCoW)?`,
-        `  → Must: 회의실 active 표시 / Should: 말풍선 / Could: 참가자 투표`,
-        ``,
-        `📄 스펙 요약: ${feature}`,
-        `  기능: 에이전트들이 물리적 좌표로 회의실에 모이는 PIXI GUI`,
-        `  입력: /meeting <type> 명령`,
-        `  출력: 회의실 네온글로우 + 채팅버블 + 참가자 카운트`,
-        ``,
-        `→ 다음 단계: /blueprint 로 전체 설계 확인 또는 직접 구현`,
+        `Q5. 반드시 필요한 기능과 이후 추가할 기능은?`,
+        `Q6. 최종 산출물의 형식과 검토 기준은?`,
       ];
       return questions.join('\n');
     },
@@ -415,18 +423,17 @@ function registerMetaSkillCommands(ctx: CLIContext) {
         `  에이전트: ${agents.length}명 (작업중: ${working} | 대기: ${idle})`,
         `  태스크:  완료 ${report.completed} | 진행중 ${report.inProgress} | 대기 ${report.pending}`,
         ``,
-        `✅ 이번 세션 주요 달성 사항`,
-        `  • 3컬럼 워크스페이스 레이아웃 재설계`,
-        `  • MeetingRoomRenderer PIXI 애니메이션 업그레이드`,
-        `  • jangpm meta-skill 4종 CLI 통합`,
-        `  • LLMService/GitHubService 환경변수 자동감지`,
+        `실행 기록`,
+        `  실제 AI 결과: ${getTaskMetrics(orchestrator.getTaskService().getAllTasks()).completed}건`,
+        `  실패: ${report.failed}건`,
+        `  시뮬레이션: ${getTaskMetrics(orchestrator.getTaskService().getAllTasks()).demo}건`,
         ``,
-        `🔜 다음 세션 추천 액션`,
-        `  1. .env 파일에 API 키 추가 후 LLM 실연동 테스트`,
-        `  2. /deep-dive Meeting Room 추가 기능 스펙 작성`,
-        `  3. /autoresearch 로 에이전트 성능 자동 최적화`,
+        `다음 확인`,
+        `  1. 업무 카드에서 결과 본문과 오류 확인`,
+        `  2. 필요한 결과를 Markdown 또는 JSON으로 저장`,
+        `  3. 실제 업무 품질은 결과를 직접 검토해 판단`,
         ``,
-        `→ 세션 완료. 저장된 스냅샷을 knowledge base에 반영하세요.`,
+        `이 요약은 현재 창의 기록입니다. 미실행 작업의 성과를 포함하지 않습니다.`,
       ];
       return summary.join('\n');
     },
@@ -436,49 +443,18 @@ function registerMetaSkillCommands(ctx: CLIContext) {
   cliEngine.registerCommand({
     name: 'autoresearch',
     aliases: ['auto', '자동연구', 'ar'],
-    description: '에이전트 성능 자동 평가 및 반복 개선 (jangpm autoresearch 스킬)',
-    usage: '/autoresearch [rounds]',
-    handler: async (args) => {
-      const rounds = parseInt(args[0] || '3', 10);
-      logSystem(`🔬 Autoresearch 시작: ${rounds}라운드 평가 루프`, 'system');
-
-      const results: string[] = [
-        `╔══════════════════════════════════════════╗`,
-        `║  🔬 AUTORESEARCH — 자동 성능 평가 루프    ║`,
-        `╚══════════════════════════════════════════╝`,
-        ``,
-      ];
-
-      let totalScore = 0;
-      for (let i = 1; i <= rounds; i++) {
-        await new Promise(r => setTimeout(r, 300));
-        const agents = agentManager.getAllAgents();
-        const snaps = agents.map(a => a.getSnapshot());
-        const working = snaps.filter(s => s.state === 'working').length;
-        const utilization = agents.length > 0 ? Math.round((working / agents.length) * 100) : 0;
-        const score = Math.min(100, utilization + Math.round(Math.random() * 20));
-        totalScore += score;
-
-        const bar = '█'.repeat(Math.floor(score / 10)) + '░'.repeat(10 - Math.floor(score / 10));
-        results.push(`  라운드 ${i}/${rounds}: [${bar}] ${score}점 (활용률: ${utilization}%)`);
-
-        logSystem(`  라운드 ${i}: 성능지수 ${score}점`, score > 70 ? 'success' : 'system');
-      }
-
-      const avgScore = Math.round(totalScore / rounds);
-      const grade = avgScore >= 80 ? '🟢 우수' : avgScore >= 60 ? '🟡 양호' : '🔴 개선필요';
-
-      results.push(``);
-      results.push(`📊 최종 평가: ${avgScore}점 — ${grade}`);
-      results.push(``);
-      results.push(`💡 개선 제안:`);
-      if (avgScore < 80) results.push(`  • 에이전트 수 증가: /test 20 40 실행 권장`);
-      results.push(`  • 태스크 분배 최적화: Orchestrator dispatch 주기 조정`);
-      results.push(`  • LLM 연동 시 명령 분해 품질 향상 예상`);
-      results.push(``);
-      results.push(`→ 다음 단계: /reflect 로 세션 마무리`);
-
-      return results.join('\n');
+    description: '실제 AI 업무 실행 기록 집계 (자동 최적화 미구현)',
+    usage: '/autoresearch',
+    handler: async () => {
+      const metrics = getTaskMetrics(orchestrator.getTaskService().getAllTasks());
+      return [
+        '현재 실제 AI 실행 기록',
+        `요청 ${metrics.total}건 | 결과 ${metrics.completed}건 | 실패 ${metrics.failed}건`,
+        `종료 업무 완료율: ${metrics.successRate} | 완료 업무 평균 시간: ${metrics.averageTime}`,
+        `시뮬레이션 ${metrics.demo}건은 위 수치에서 제외합니다.`,
+        '응답 성공은 결과 품질의 검증을 의미하지 않습니다.',
+        '자동 코드 수정·학습·성능 최적화 루프는 아직 연결되지 않았습니다.',
+      ].join('\n');
     },
   });
 
@@ -543,6 +519,7 @@ function registerMetaSkillCommands(ctx: CLIContext) {
     usage: '/session [session-id | demo]',
     handler: async (args) => {
       if (args[0] === 'demo') {
+        requireDemoMode(ctx);
         // 데모: 현재 에이전트들로 샘플 세션 생성
         const agents = agentManager.getAllAgents().slice(0, 5);
         for (const agent of agents) {
@@ -550,22 +527,18 @@ function registerMetaSkillCommands(ctx: CLIContext) {
           const session = sessionManager.startSession(agent.id, agent.role, taskDesc);
           sessionManager.addMemory(session.id, `${agent.name}(${agent.role}) 세션 초기화 완료`);
           sessionManager.addMemory(session.id, `하네스 로드: T=${getHarness(agent.role).temperature}, ctx=${getHarness(agent.role).contextStrategy}`);
-          sessionManager.logToolCall(session.id, {
-            toolName: getHarness(agent.role).availableTools[0]?.name ?? 'init',
-            input: { agentId: agent.id },
-            output: '초기화 성공',
-            durationMs: Math.floor(Math.random() * 200 + 50),
-          });
+          sessionManager.addMemory(session.id, '시뮬레이션 세션입니다. 실제 도구 호출·AI 작업을 실행하지 않았습니다.');
 
           // ✅ NEW: Trigger actual agent work through Orchestrator
-          orchestrator.getTaskService().createTasksFromDecomposition([{
+          const tasks = orchestrator.getTaskService().createTasksFromDecomposition([{
             agent: agent.role,
             task: `[Managed Session] ${taskDesc}`,
             priority: TaskPriority.Normal
           }]);
+          tasks.forEach(task => { task.executionMode = 'demo'; });
         }
         orchestrator.dispatchPendingTasks();
-        return `✅ ${agents.length}개의 데모 세션을 생성했습니다.\n→ /session 으로 세션 목록을 확인하세요.`;
+        return `[시뮬레이션] ${agents.length}개의 예시 세션을 생성했습니다. 실제 도구 실행 기록은 없습니다.\n→ /session 으로 목록을 확인하세요.`;
       }
 
       if (args[0]) {
@@ -597,10 +570,9 @@ function registerMetaSkillCommands(ctx: CLIContext) {
 
       const [owner, repo] = parts;
       
-      // 비동기로 워크플로우 시작 (피드백은 바로 반환)
-      orchestrator.handleGitHubWorkflow(owner, repo, prNumber);
+      await orchestrator.handleGitHubWorkflow(owner, repo, prNumber);
       
-      return `📡 [GitHub Workflow] ${owner}/${repo} PR #${prNumber} 데이터를 가져오는 중입니다...\n에이전트들이 분석을 마치면 활동 피드에 작업이 표시됩니다.`;
+      return `[GitHub] ${owner}/${repo} PR #${prNumber} 요청을 처리했습니다. 업무 목록과 오류 로그를 확인하세요.`;
     },
   });
 }
