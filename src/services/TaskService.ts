@@ -189,6 +189,25 @@ export class TaskService {
     return true;
   }
 
+  /** Put saved records back. Work cut off by a restart fails, so nothing re-runs or bills on its own. */
+  restore(records: TaskInfo[]): void {
+    for (const task of records) {
+      if (task.status !== TaskStatus.Completed && task.status !== TaskStatus.Failed) {
+        task.status = TaskStatus.Failed;
+        task.error = '창이 닫혀 중단된 업무입니다. 필요하면 재시도하세요.';
+      }
+      this.tasks.set(task.id, task);
+    }
+  }
+
+  /** Forget finished work; does nothing while any task is still waiting or running. */
+  clearFinished(): TaskInfo[] {
+    const all = this.getAllTasks();
+    if (all.some(t => t.status !== TaskStatus.Completed && t.status !== TaskStatus.Failed)) return [];
+    this.tasks.clear();
+    return all;
+  }
+
   private notify(task: TaskInfo): void {
     this.eventBus.emit(EventType.TaskUpdated, { taskId: task.id, task });
   }

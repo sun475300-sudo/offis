@@ -222,6 +222,11 @@ describe('LLMService planning', () => {
     ]);
   });
 
+  it.each(['```json\n@\n```', '```\n@\n```'])('reads a plan wrapped in a code block', async wrapper => {
+    fetchMock.mockResolvedValueOnce(serverResponse(wrapper.replace('@', JSON.stringify(plan))));
+    expect((await new LLMService({ provider: 'server' }).decomposeTasks('요청')).tasks).toEqual(plan.tasks);
+  });
+
   it('accepts the eight-task upper boundary', async () => {
     fetchMock.mockResolvedValueOnce(serverResponse(JSON.stringify({
       tasks: Array.from({ length: 8 }, () => ({ agent: 'pm', task: '초안 단계' })),

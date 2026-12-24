@@ -1,5 +1,6 @@
-import { EventType, IEventBus, TaskInfo, TaskStatus } from '../types';
+import { EventType, GameEvent, IEventBus, TaskInfo, TaskStatus } from '../types';
 import type { Orchestrator } from '../core/Orchestrator';
+import { loadRecords, removeRecords, saveRecord } from '../services/TaskRecords';
 
 type ExecutionMode = 'demo' | 'live';
 type WorkspaceTask = TaskInfo & {
@@ -144,6 +145,22 @@ export class TaskWorkspace {
       const tasks = this.orchestrator.getTaskService().getAllTasks();
       download(JSON.stringify({ format: 'offis-tasks-v1', exportedAt: new Date().toISOString(), tasks: tasks.map(taskExportRecord) }, null, 2), 'offis-task-results.json', 'application/json;charset=utf-8');
     });
+    document.getElementById('btn-clear-tasks')?.addEventListener('click', () => {
+      const service = this.orchestrator.getTaskService();
+      if (!window.confirm(`업무 기록 ${service.getAllTasks().length}건을 지울까요? 지운 기록은 되돌릴 수 없습니다.`)) return;
+      removeRecords(localStorage, service.clearFinished());
+      this.refresh();
+    });
+    this.orchestrator.getTaskService().restore(loadRecords(localStorage));
+    const save = (event: GameEvent<unknown>) => {
+      const { task } = event.payload as { task: TaskInfo };
+      if (!task.managedExecution) return;
+      try { saveRecord(localStorage, task); } catch {
+        this.setMessage('이 브라우저에 업무 기록을 저장하지 못했습니다. 창을 닫기 전에 결과를 파일로 저장하세요.', true);
+      }
+    };
+    eventBus.on(EventType.TaskUpdated, save);
+    this.detach.push(() => eventBus.off(EventType.TaskUpdated, save));
     document.querySelectorAll<HTMLButtonElement>('[data-task-example]').forEach(button => {
       button.addEventListener('click', () => {
         const input = document.getElementById('task-request-text') as HTMLTextAreaElement | null;
@@ -305,6 +322,8 @@ export class TaskWorkspace {
     }
     const exportButton = document.getElementById('btn-export-tasks') as HTMLButtonElement | null;
     if (exportButton) exportButton.disabled = tasks.length === 0;
+    const clearButton = document.getElementById('btn-clear-tasks') as HTMLButtonElement | null;
+    if (clearButton) clearButton.disabled = !tasks.length || tasks.some(task => ![TaskStatus.Completed, TaskStatus.Failed].includes(task.status));
     const summary = document.getElementById('task-results-summary');
     if (summary) {
       const stats = getTaskMetrics(tasks);

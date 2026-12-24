@@ -313,7 +313,8 @@ export class LLMService {
     );
     let parsed: unknown;
     try {
-      parsed = JSON.parse(output);
+      // Models often wrap the JSON in a code block despite the instructions.
+      parsed = JSON.parse(output.replace(/^```(?:json)?\s*|\s*```$/g, ''));
     } catch {
       throw new Error('AI 업무 계획이 유효한 JSON이 아닙니다.');
     }

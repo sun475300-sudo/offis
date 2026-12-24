@@ -164,11 +164,14 @@
             <section class="right-section workspace-results" aria-labelledby="task-results-title">
               <div class="workspace-results-heading">
                 <h2 id="task-results-title">업무와 결과</h2>
-                <button type="button" class="workspace-button" id="btn-export-tasks" disabled>전체 JSON 저장</button>
+                <span class="workspace-results-actions">
+                  <button type="button" class="workspace-button" id="btn-export-tasks" disabled>전체 JSON 저장</button>
+                  <button type="button" class="workspace-button" id="btn-clear-tasks" disabled>기록 지우기</button>
+                </span>
               </div>
               <p id="task-results-summary" class="workspace-hint">실제 AI 0건 · 결과 0건 · 실패 0건 · 시뮬레이션 0건</p>
               <div id="task-results" aria-live="polite"></div>
-              <p class="workspace-hint results-retention">현재 창의 기록입니다. 창을 닫기 전에 필요한 결과를 저장하세요.</p>
+              <p class="workspace-hint results-retention">최근 50건을 이 브라우저에 보관합니다. 오래 둘 결과는 파일로 저장하세요.</p>
             </section>
 
             <!-- Quick Stats Row -->
