@@ -105,6 +105,8 @@ function executeWork(ctx: BTContext): BTNodeStatus {
   }
 
   // Progress the work
+  // Managed jobs are completed by their executor, not the behavior tree.
+  if (task.managedExecution) return BTNodeStatus.Running;
   if (ctx.agent.progress >= 1.0) {
     ctx.eventBus.emit(EventType.AgentFinishedWork, {
       agentId: ctx.agent.id,
@@ -117,6 +119,7 @@ function executeWork(ctx: BTContext): BTNodeStatus {
 }
 
 function reportAndReturn(ctx: BTContext): BTNodeStatus {
+  if (ctx.agent.currentTask?.managedExecution) return BTNodeStatus.Running;
   if (ctx.agent.state === AgentState.Returning) {
     if (ctx.agent.path.length === 0) {
       // Returned to home desk

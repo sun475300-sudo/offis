@@ -104,6 +104,17 @@ export interface TaskInfo {
   parentTaskId: string | null;
   createdAt: number;
   lastPulse?: number; // Last time the task was confirmed "active"
+  /** Managed tasks complete only after a real executor response, never by animation time. */
+  managedExecution?: boolean;
+  executionMode?: 'demo' | 'live';
+  requestPrompt?: string;
+  dependencyTaskIds?: string[];
+  output?: string;
+  error?: string;
+  startedAt?: number;
+  completedAt?: number;
+  provider?: string;
+  model?: string;
 }
 
 // --- Event Types ---
@@ -115,6 +126,7 @@ export enum EventType {
   TaskAssigned = 'task:assigned',
   TaskCompleted = 'task:completed',
   TaskFailed = 'task:failed',
+  TaskUpdated = 'task:updated',
   TechnicalDebateTriggered = 'tasks:debateTriggered',
 
   // Agent events
@@ -160,6 +172,7 @@ export interface PathResult {
 // --- LLM Service Types ---
 
 export interface LLMTaskDecomposition {
+  id?: string;
   agent: AgentRole;
   task: string;
   priority?: TaskPriority;

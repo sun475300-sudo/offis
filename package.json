@@ -34,7 +34,7 @@
     "appId": "com.offis.mas-dashboard",
     "productName": "PIXEL OFFICE",
     "directories": { "output": "release" },
-    "files": ["dist/**/*", "electron/**/*"],
+    "files": ["dist/**/*", "electron/**/*", "server/*.mjs", ".env.example"],
     "win": { "target": "nsis", "icon": "electron/assets/icon.ico" },
     "mac": { "target": "dmg", "icon": "electron/assets/icon.icns" },
     "linux": { "target": "AppImage", "icon": "electron/assets/icon.png" },

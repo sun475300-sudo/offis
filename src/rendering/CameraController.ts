@@ -24,16 +24,23 @@ export class CameraController {
   private dragStart: Vec2 = { x: 0, y: 0 };
   private dragCameraStart: Vec2 = { x: 0, y: 0 };
 
+  // Side panels keep their own scrolling, typing and right-click menu.
+  private readonly inOffice = (e: Event) => e.target instanceof Element && e.target.closest('#game-area') !== null;
+
   // Bound listener references so destroy() can remove them.
-  private readonly onKeyDown = (e: KeyboardEvent) => this.keys.add(e.key);
+  private readonly onKeyDown = (e: KeyboardEvent) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
+    this.keys.add(e.key);
+  };
   private readonly onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key);
   private readonly onWheel = (e: WheelEvent) => {
+    if (!this.inOffice(e)) return;
     e.preventDefault();
     const zoomDelta = e.deltaY > 0 ? -0.15 : 0.15;
     this.setZoom(this.targetZoom + zoomDelta);
   };
   private readonly onMouseDown = (e: MouseEvent) => {
-    if (e.button === 1 || e.button === 2) {
+    if (this.inOffice(e) && (e.button === 1 || e.button === 2)) {
       this.isDragging = true;
       this.dragStart = { x: e.clientX, y: e.clientY };
       this.dragCameraStart = { ...this.targetPosition };
@@ -51,7 +58,7 @@ export class CameraController {
   private readonly onMouseUp = () => {
     this.isDragging = false;
   };
-  private readonly onContextMenu = (e: MouseEvent) => e.preventDefault();
+  private readonly onContextMenu = (e: MouseEvent) => { if (this.inOffice(e)) e.preventDefault(); };
 
   constructor(container: PIXI.Container, private screenWidth: number, private screenHeight: number) {
     this.container = container;

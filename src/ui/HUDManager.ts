@@ -1,3 +1,5 @@
+import type { ChatMessage } from '../core/ChatSystem';
+
 /**
  * HUDManager - Handles all DOM updates and UI panel management.
  * Separates UI logic from the main game loop.
@@ -26,7 +28,7 @@ export class HUDManager {
     avgTime: string;
   }): void {
     this.setElementText('monitor-agents', `${stats.agents}명 활성`);
-    this.setElementText('monitor-runners', `${stats.runners}대 대기`);
+    this.setElementText('monitor-runners', `${stats.runners}대 시뮬레이션`);
     this.setElementText('monitor-tasks', `${stats.tasks}건`);
     this.setElementText('monitor-debates', `${stats.debates}건`);
     this.setElementText('monitor-tokens', stats.tokens.toLocaleString());
@@ -46,7 +48,7 @@ export class HUDManager {
     const list = document.getElementById('test-schedule-list');
     if (list) {
       if (stats.schedules.length === 0) {
-        list.innerHTML = `<div class="test-schedule-item">예정된 테스트 없음</div>`;
+        list.innerHTML = `<div class="test-schedule-item">대기·진행 중인 업무 없음</div>`;
       } else {
         // Schedule strings may come from runner names / task descriptions;
         // escape before injecting into HTML.
@@ -119,6 +121,23 @@ export class HUDManager {
 
   logError(message: string): void {
     this.appendToCLIOutput(`[ERROR] ${message}`, 'error');
+  }
+
+  appendChatMessage(message: ChatMessage): void {
+    const panel = document.getElementById('chat-messages');
+    if (!panel) return;
+    panel.querySelector('.chat-empty')?.remove();
+    const entry = document.createElement('article');
+    entry.className = `workspace-chat-message chat-type-${message.type}`;
+    const header = document.createElement('div');
+    header.className = 'workspace-chat-sender';
+    header.textContent = `${message.senderName} · ${new Date(message.timestamp).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`;
+    const content = document.createElement('p');
+    content.textContent = message.content;
+    entry.append(header, content);
+    panel.appendChild(entry);
+    while (panel.children.length > 100) panel.firstElementChild?.remove();
+    panel.scrollTop = panel.scrollHeight;
   }
 
   private appendToCLIOutput(text: string, type: string): void {
