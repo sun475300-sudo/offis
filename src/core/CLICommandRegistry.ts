@@ -210,8 +210,14 @@ function registerTestCommands(ctx: CLIContext): void {
     usage: '/test [agents] [concurrent] [duration]',
     handler: async (args) => {
       requireDemoMode(ctx);
-      const agentTarget = parseInt(args[0]) || 30;
-      const taskCount = parseInt(args[1]) || 50;
+      // Fall back only when the arg is absent or non-numeric, so "0" and
+      // negatives reach the range check below instead of becoming 30.
+      const parseArg = (raw: string | undefined, fallback: number): number => {
+        const n = parseInt(raw ?? '', 10);
+        return Number.isNaN(n) ? fallback : n;
+      };
+      const agentTarget = parseArg(args[0], 30);
+      const taskCount = parseArg(args[1], 50);
       if (agentTarget < 1 || agentTarget > 100 || taskCount < 1 || taskCount > 200) {
         throw new Error('시뮬레이션 범위: 직원 1~100명, 작업 1~200건.');
       }
