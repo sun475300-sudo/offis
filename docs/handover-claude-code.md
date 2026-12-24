@@ -4,7 +4,7 @@
 
 ## 현재 상태
 
-- 브랜치 `integrate/resume-20261224`, [PR 19](https://github.com/sun475300-sudo/offis/pull/19)(초안). 멈춰 있던 PR 13~18이 모두 들어 있다. `main`은 바꾸지 않았다.
+- `main`에서 작업한다. 멈춰 있던 PR 13~18을 합친 [PR 19](https://github.com/sun475300-sudo/offis/pull/19)를 2026-12-24에 병합했다.
 - 시험 211개와 GitHub 검사가 통과했다. Linux용으로 만든 앱에서 첫 실행, 설정 파일, 업무 실행, 재시작 뒤 복원까지 확인했다.
 - AI 응답은 같은 형식의 가짜 서버로만 확인했다. 실제 유료 AI에 연결한 적은 없다.
 
@@ -12,7 +12,12 @@
 
 위에서부터 중요한 순서다.
 
-1. **병합(사용자 확인 필요).** PR 19를 `main`에 병합한 뒤 PR 13~18을 닫는다.
+1. **브랜치 지우기(사용자가 승인함).** 클라우드에서는 삭제가 거부돼 남아 있다. 모두 `main`에 들어 있다.
+
+   ```powershell
+   git push origin --delete claude/audit-and-coverage claude/bug-sweep-round-2 claude/consolidated-all claude/gpu-acceleration claude/gpu-acceleration-round2 claude/logic-audit-fixes codex/offis-real-workflow-20261207 integrate/resume-20261224
+   ```
+
 2. **Windows 설치 파일 확인.** 클라우드는 Linux라 만들지 못했다(wine 필요). PC에서 만들고 `release` 폴더의 설치 파일로 설치해 본다.
 
    ```powershell
