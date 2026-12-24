@@ -142,6 +142,7 @@ export class PixelOfficeApp {
     this.app.stage.addChild(this.rootContainer);
 
     this.camera = new CameraController(this.rootContainer, w, h);
+    this.resetView();
     this.tilemapRenderer = new TilemapRenderer(this.rootContainer, this.app.renderer);
     this.agentRenderer = new AgentRenderer(this.rootContainer, this.app.renderer);
     this.particleSystem = new ParticleSystem(this.rootContainer, this.app.renderer);
@@ -155,6 +156,12 @@ export class PixelOfficeApp {
     // Conference area at tile (12, 3), smaller room at (24, 3)
     this.meetingRoomRenderer.addMeetingRoom('main-conf', { col: 12, row: 3 });
     this.meetingRoomRenderer.addMeetingRoom('video-room', { col: 24, row: 3 });
+  }
+
+  /** Put the map's top-left corner, where the desks are, in the corner of the view. */
+  private resetView(): void {
+    this.camera.setZoom(1);
+    this.camera.centerOn(this.app.screen.width / 2, this.app.screen.height / 2);
   }
 
   private initUI(): void {
@@ -281,7 +288,7 @@ export class PixelOfficeApp {
     });
     document.getElementById('btn-zoom-in')?.addEventListener('click', () => this.camera.setZoom(this.camera.getZoom() + 0.2));
     document.getElementById('btn-zoom-out')?.addEventListener('click', () => this.camera.setZoom(this.camera.getZoom() - 0.2));
-    document.getElementById('btn-zoom-reset')?.addEventListener('click', () => this.camera.setZoom(1));
+    document.getElementById('btn-zoom-reset')?.addEventListener('click', () => this.resetView());
   }
 
   private async submitCommand(raw: string): Promise<boolean> {

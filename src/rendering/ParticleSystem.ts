@@ -20,6 +20,8 @@ interface Particle {
  *   - Sprites live in a fixed-size pool; emit() recycles instead of allocating.
  *     Hot path only mutates position / scale / alpha / tint — no Graphics
  *     geometry is rebuilt per frame.
+ *   - ParticleContainer ignores `visible` on its children, so idle sprites
+ *     are hidden with alpha 0.
  *   - Effects supported: task completion sparkle, agent arrival puff,
  *     working typing sparks, error burst.
  */
@@ -127,7 +129,7 @@ export class ParticleSystem {
 
       if (p.life <= 0) {
         // Recycle to pool — keep the GPU resource live.
-        sprite.visible = false;
+        sprite.alpha = 0;
         this.pool.push(sprite);
         this.particles[i] = this.particles[this.particles.length - 1];
         this.particles.pop();
@@ -144,7 +146,7 @@ export class ParticleSystem {
   /** Drop all in-flight particles back into the pool. */
   clear(): void {
     for (const p of this.particles) {
-      p.sprite.visible = false;
+      p.sprite.alpha = 0;
       this.pool.push(p.sprite);
     }
     this.particles.length = 0;
@@ -165,7 +167,7 @@ export class ParticleSystem {
     if (this.particles.length >= this.maxParticles) {
       // Drop the oldest particle to make room.
       const oldest = this.particles.shift()!;
-      oldest.sprite.visible = false;
+      oldest.sprite.alpha = 0;
       this.pool.push(oldest.sprite);
     }
 
@@ -176,7 +178,6 @@ export class ParticleSystem {
     sprite.alpha = p.alpha;
     const s = p.size * 0.5;
     sprite.scale.set(s, s);
-    sprite.visible = true;
 
     this.particles.push({
       sprite,
@@ -192,7 +193,7 @@ export class ParticleSystem {
   private createPooledSprite(): PIXI.Sprite {
     const sprite = new PIXI.Sprite(this.texture);
     sprite.anchor.set(0.5);
-    sprite.visible = false;
+    sprite.alpha = 0;
     this.container.addChild(sprite);
     return sprite;
   }
