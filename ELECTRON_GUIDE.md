@@ -31,17 +31,12 @@ npm run electron:dev
 
 ## 환경 변수 설정 (선택)
 
-`.env.example`을 `.env`로 복사한 뒤 API 키를 추가합니다:
+실제 AI를 쓸 때만 필요합니다. 항목은 `.env.example`과 같습니다. `VITE_`로 시작하는 키 이름은 사용하지 않습니다.
 
-```bash
-cp .env.example .env
-```
+- 개발 모드(`npm run electron:dev`): 프로젝트 폴더의 `.env`
+- 설치한 앱: 메뉴 **앱 → AI 설정 파일 위치 열기**에서 열리는 폴더의 `.env`
 
-```env
-VITE_ANTHROPIC_API_KEY=sk-ant-xxx
-VITE_OPENAI_API_KEY=sk-xxx
-VITE_GITHUB_TOKEN=github_pat_xxx
-```
+수정한 뒤에는 앱을 다시 시작합니다.
 
 ---
 

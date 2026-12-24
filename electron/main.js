@@ -3,13 +3,28 @@
  *
  * Vite dev 서버 또는 빌드된 정적 파일을 로드합니다.
  * - 개발 모드: http://localhost:3000 (Vite dev server)
- * - 프로덕션: file://dist/index.html (빌드 결과물)
+ * - 프로덕션: 빌드 결과물과 AI 게이트웨이를 앱 안의 로컬 서버로 제공
  */
 
-const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+const { parseEnv } = require('util');
+const isDev = !app.isPackaged && process.env.NODE_ENV !== 'production';
+
+// 업무 기록은 주소(포트 포함)별로 저장되므로 포트를 바꾸면 기존 기록이 보이지 않는다.
+const APP_PORT = 43180;
+const distDir = path.join(__dirname, '..', 'dist');
+const envFile = path.join(app.getPath('userData'), '.env');
+
+async function startServer() {
+  if (!fs.existsSync(envFile)) {
+    fs.mkdirSync(path.dirname(envFile), { recursive: true });
+    fs.writeFileSync(envFile, fs.readFileSync(path.join(__dirname, '..', '.env.example')));
+  }
+  const { startDesktopServer } = await import('../server/desktop-server.mjs');
+  await startDesktopServer({ distDir, port: APP_PORT, env: { ...parseEnv(fs.readFileSync(envFile, 'utf8')), ...process.env } });
+}
 
 // The icon path is referenced by the BrowserWindow options below. If
 // electron/assets/icon.png is missing (clean checkout without bundled
@@ -25,6 +40,7 @@ if (!gotTheLock) {
 }
 
 let mainWindow = null;
+let serverReady = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -54,8 +70,14 @@ function createWindow() {
     // 개발 도구 열기
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
-    // 프로덕션 모드: 빌드된 파일
-    mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+    serverReady ??= startServer();
+    serverReady.then(
+      () => mainWindow?.loadURL(`http://127.0.0.1:${APP_PORT}/`),
+      error => {
+        dialog.showErrorBox('로컬 서버를 시작하지 못했습니다', `${error.message}\n\n시뮬레이션 모드로만 엽니다. 실제 AI와 저장된 업무 기록은 사용할 수 없습니다.`);
+        mainWindow?.loadFile(path.join(distDir, 'index.html'));
+      },
+    );
   }
 
   // 로딩 완료되면 부드럽게 표시
@@ -106,6 +128,7 @@ const template = [
     submenu: [
       { label: '새로고침', accelerator: 'F5', click: () => mainWindow?.reload() },
       { label: '개발자 도구', accelerator: 'F12', click: () => mainWindow?.webContents.toggleDevTools() },
+      { label: 'AI 설정 파일 위치 열기', visible: !isDev, click: () => shell.showItemInFolder(envFile) },
       { type: 'separator' },
       { label: '종료', accelerator: process.platform === 'darwin' ? 'Cmd+Q' : 'Alt+F4', click: () => app.quit() },
     ],
