@@ -60,3 +60,37 @@ jobs:
 
       - name: Build production assets
         run: npm run build
+
+  windows-installer:
+    name: Windows Installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build installer
+        run: npm run electron:build -- --publish never
+
+      - name: Install and run the app
+        run: |
+          Start-Process -Wait (Get-Item release\*.exe) /S
+          npm install --no-save playwright-core@1.63.0
+          node scripts/check-desktop-app.mjs "$env:LOCALAPPDATA\Programs\PIXEL OFFICE\PIXEL OFFICE.exe"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: release/*.exe
+          if-no-files-found: error
