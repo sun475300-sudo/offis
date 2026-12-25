@@ -27,6 +27,8 @@ npm run electron:dev
 | `npm run electron:build` | 배포용 설치 파일 생성 (.exe / .dmg / .AppImage) |
 | `npm run build` | Vite 빌드만 실행 |
 
+Windows 설치 파일은 GitHub에서도 받을 수 있습니다. **Actions → CI**에서 최근 실행을 열고 맨 아래 `windows-installer`를 내려받습니다. 서명하지 않은 파일이라 Windows가 경고 창을 띄우면 **추가 정보 → 실행**을 누릅니다.
+
 ---
 
 ## 환경 변수 설정 (선택)
