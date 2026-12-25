@@ -109,6 +109,8 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  // quit()을 불러도 ready는 온다. 여기서 멈추지 않으면 중복 실행한 앱이 포트 오류 창을 띄운다.
+  if (!gotTheLock) return;
   createWindow();
 
   // macOS: Dock 클릭으로 재실행
