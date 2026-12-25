@@ -13,8 +13,8 @@ import { _electron } from 'playwright-core';
 if (!process.env.CI) throw new Error('이 확인은 GitHub 검사에서만 실행합니다.');
 
 const executablePath = process.argv[2];
-// 검사용 서버에는 그래픽 카드가 없어 소프트웨어 WebGL을 켠다. 없으면 PixiJS가 화면을 시작하지 못한다.
-const args = ['--enable-unsafe-swiftshader', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
+// 그래픽 카드가 없는 Linux에서는 소프트웨어 WebGL을 켜야 PixiJS 화면이 시작된다. Windows는 스스로 대신한다.
+const args = process.platform === 'linux' ? ['--no-sandbox', '--enable-unsafe-swiftshader'] : [];
 
 async function open() {
   const app = await _electron.launch({ executablePath, args });
