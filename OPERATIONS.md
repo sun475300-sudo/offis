@@ -3,12 +3,12 @@
 
 # PIXEL OFFICE — AI 에이전트 운영 가이드
 
-> **Manus Skills 기반 9 에이전트 + 6 스킬 자동화 시스템**
+> **Manus Skills 기반 11 에이전트 + 8 스킬 자동화 시스템**
 > 영상 [AI 직원 5명 채용했습니다](https://youtu.be/kAwsc5oc2Og) 기반 구현 + 확장
 
 ---
 
-## 📋 9 에이전트 매트릭스
+## 📋 11 에이전트 매트릭스
 
 | # | 에이전트 | 파일 | 핵심 역할 | 주요 도구 |
 |---|---------|------|----------|----------|
@@ -21,10 +21,12 @@
 | 7 | **코더 (Coder)** | `coder.md` | TypeScript·PIXI.js·타입수정·리팩터링 | Read, Edit, Bash |
 | 8 | **테스터 (Tester)** | `tester.md` | 테스트케이스 생성·커버리지 보강 | Read, Write, Bash |
 | 9 | **리뷰어 (Reviewer)** | `reviewer.md` | 코드리뷰·보안감사·성능분석 | Read, Bash |
+| 10 | **옵티마이저 (Optimizer)** | `optimizer.md` | 성능병목·번들최적화 | Read, Bash, Edit, WebFetch |
+| 11 | **번역가 (Translator)** | `translator.md` | 한↔영 번역·용어집 | Read, Edit, Write, WebFetch |
 
 ---
 
-## 🛠️ 6 재사용 스킬 라이브러리
+## 🛠️ 8 재사용 스킬 라이브러리
 
 | # | 스킬 | 파일 | 파이프라인 | 출력물 |
 |---|------|------|-----------|-------|
@@ -34,6 +36,8 @@
 | 4 | **sns-content-generator** | `skills/sns-content-generator.md` | 분석가→작성자→운영자 | 6플랫폼 최적화 포스팅 |
 | 5 | **changelog-generator** | `skills/changelog-generator.md` | 운영자→분석가→작성자→운영자 | CHANGELOG.md |
 | 6 | **release-notes-generator** | `skills/release-notes-generator.md` | 운영자→분석가→작성자→운영자 | 릴리즈노트 (GitHub+SNS) |
+| 7 | **email-template-generator** | `skills/email-template-generator.md` | 분석가→작성자→번역가 | 이메일 3종 (간결·표준·상세) |
+| 8 | **meeting-summary-generator** | `skills/meeting-summary-generator.md` | 분석가→작성자→운영자 | 회의록·액션아이템 |
 
 ---
 
@@ -176,6 +180,8 @@ Manus Skills:   /skill [이름] → 즉시 전문가 워크플로 실행
 │   ├── coder.md              # 코더
 │   ├── tester.md             # 테스터 (NEW)
 │   ├── reviewer.md           # 리뷰어 (NEW)
+│   ├── optimizer.md          # 옵티마이저
+│   ├── translator.md         # 번역가
 │   ├── COLLABORATION_TEMPLATES.md
 │   ├── TEST_SCENARIOS.md
 │   └── skills/
@@ -184,7 +190,9 @@ Manus Skills:   /skill [이름] → 즉시 전문가 워크플로 실행
 │       ├── landing-page-generator.md
 │       ├── sns-content-generator.md
 │       ├── changelog-generator.md      # NEW
-│       └── release-notes-generator.md  # NEW
+│       ├── release-notes-generator.md  # NEW
+│       ├── email-template-generator.md
+│       └── meeting-summary-generator.md
 manus_skills/                 # Manus 플랫폼 YAML 변환본
 ├── README.md
 ├── video-content-essencer.yaml
@@ -195,4 +203,4 @@ manus_skills/                 # Manus 플랫폼 YAML 변환본
 
 ---
 
-*PIXEL OFFICE Multi-Agent System — 9 에이전트, 6 스킬, 무한 확장 가능*
+*PIXEL OFFICE Multi-Agent System — 11 에이전트, 8 스킬, 무한 확장 가능*
