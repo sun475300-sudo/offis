@@ -45,6 +45,7 @@ import { StatsChartRenderer } from './rendering/StatsChartRenderer';
 import { SoundManager } from './core/SoundManager';
 import { ToastManager } from './core/ToastManager';
 import { ChatSystem } from './core/ChatSystem';
+import { GroupChat } from './core/GroupChat';
 import { DebateManager } from './debate/DebateManager';
 import { RunnerManager } from './debate/RunnerManager';
 import { GitHubService } from './services/GitHubService';
@@ -95,6 +96,7 @@ export class PixelOfficeApp {
   private taskWorkspace!: TaskWorkspace;
   private submitting = false;
   private chatSystem!: ChatSystem;
+  private groupChat!: GroupChat;
   private collaborationSystem!: CollaborationSystem;
   private debateManager!: DebateManager;
   private runnerManager!: RunnerManager;
@@ -302,6 +304,22 @@ export class PixelOfficeApp {
       message => this.hud.logError(message),
     );
     this.chatSystem.onMessage(message => this.hud.appendChatMessage(message));
+    this.groupChat = new GroupChat({
+      members: [...INITIAL_AGENTS, ...REVIEW_AGENTS],
+      complete: (prompt, system, signal) => this.orchestrator.completeChat(prompt, system, signal),
+      getMode: () => this.orchestrator.getLLMStatus().mode,
+      onMessage: (member, text) => {
+        this.chatSystem.sendMessage(member?.id ?? 'user', member?.name ?? '나', member?.role ?? 'user', text);
+        const position = member && this.agentManager.getAgent(member.id)?.getSnapshot().position;
+        if (position) {
+          const line = text.length > 60 ? `${text.slice(0, 60)}…` : text;
+          // One id: only the latest speaker has a bubble, so neighbours stay visible.
+          this.speechBubbleRenderer.addBubble('group-chat', member.id, line, position, 0xffffff, 6000);
+        }
+      },
+      onNotice: text => this.chatSystem.sendSystemMessage(text),
+      onTyping: member => this.hud.setChatStatus(member ? `${member.name} 답하는 중…` : '', !!member),
+    });
     this.setupDOMListeners();
   }
 
@@ -324,11 +342,28 @@ export class PixelOfficeApp {
       }
     });
     const chatInput = document.getElementById('chat-input') as HTMLInputElement | null;
-    document.getElementById('btn-send-chat')?.addEventListener('click', () => { void submitFrom(chatInput); });
+    const sendChat = async () => {
+      const text = chatInput?.value.trim() ?? '';
+      // Without a mention the chat box still files a task, as before.
+      if (!chatInput || (!text.startsWith('@') && !this.groupChat.mentions(text).length)) return submitFrom(chatInput);
+      chatInput.value = '';
+      // The room refused the message (busy, unknown name): give the text back.
+      if (!await this.runChat(() => this.groupChat.send(text)) && !chatInput.value) chatInput.value = text;
+    };
+    document.getElementById('btn-send-chat')?.addEventListener('click', () => { void sendChat(); });
+    document.getElementById('btn-chat-summary')?.addEventListener('click', () => { void this.runChat(() => this.groupChat.summarize()); });
+    document.getElementById('btn-chat-stop')?.addEventListener('click', () => this.groupChat.stop());
+    document.querySelectorAll<HTMLButtonElement>('[data-mention]').forEach(button => {
+      button.addEventListener('click', () => {
+        if (!chatInput) return;
+        chatInput.value = `${button.dataset.mention} ${chatInput.value}`;
+        chatInput.focus();
+      });
+    });
     chatInput?.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault();
-        void submitFrom(chatInput);
+        void sendChat();
       }
     });
     document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
@@ -340,6 +375,16 @@ export class PixelOfficeApp {
     document.getElementById('btn-zoom-in')?.addEventListener('click', () => this.camera.setZoom(this.camera.getZoom() + 0.2));
     document.getElementById('btn-zoom-out')?.addEventListener('click', () => this.camera.setZoom(this.camera.getZoom() - 0.2));
     document.getElementById('btn-zoom-reset')?.addEventListener('click', () => this.resetView());
+  }
+
+  private async runChat(action: () => Promise<void>): Promise<boolean> {
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      this.chatSystem.sendSystemMessage(error instanceof Error ? error.message : String(error));
+      return false;
+    }
   }
 
   private async submitCommand(raw: string): Promise<boolean> {
