@@ -5,6 +5,7 @@ import { ManagedTaskOptions, TaskService } from '../services/TaskService';
 import { GitHubService } from '../services/GitHubService';
 import { DebateManager } from '../debate/DebateManager';
 import { awaitWithAbort, buildTaskPrompts } from '../services/TaskExecution';
+import { profiler } from '../services/PerformanceProfiler';
 
 interface ExecutionRun {
   controller: AbortController;
@@ -45,7 +46,8 @@ export class Orchestrator {
     this.eventBus.emit(EventType.CommandReceived, { prompt: userPrompt });
     try {
       const response = await awaitWithAbort(
-        () => this.llmService.decomposeTasks(userPrompt, controller.signal), controller.signal,
+        () => profiler.profileAsync(this.profileName('업무 계획'), () => this.llmService.decomposeTasks(userPrompt, controller.signal)),
+        controller.signal,
       );
       if (this.destroyed || controller.signal.aborted) throw new Error('업무 계획 생성이 취소되었습니다.');
       const tasks = this.taskService.createTasksFromDecomposition(response.tasks, null, this.executionOptions(userPrompt));
@@ -81,6 +83,10 @@ export class Orchestrator {
     } finally {
       this.planningControllers.delete(controller);
     }
+  }
+
+  private profileName(step: string): string {
+    return `${this.llmService.getMode() === 'live' ? '실제 AI' : '시뮬레이션'} ${step}`;
   }
 
   private executionOptions(requestPrompt: string): ManagedTaskOptions {
@@ -161,7 +167,8 @@ export class Orchestrator {
       const dependencies = (task.dependencyTaskIds ?? []).map(id => this.taskService.getTask(id)!);
       const { prompt, systemPrompt } = buildTaskPrompts(task, dependencies);
       const output = await awaitWithAbort(
-        () => this.llmService.complete(prompt, systemPrompt, run.controller.signal), run.controller.signal,
+        () => profiler.profileAsync(this.profileName('단계별 생성'), () => this.llmService.complete(prompt, systemPrompt, run.controller.signal)),
+        run.controller.signal,
       );
       if (!this.canApplyResult(task, run)) return;
       if (typeof output !== 'string' || !output.trim()) throw new Error('빈 응답이 반환되어 산출물을 만들지 못했습니다.');

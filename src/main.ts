@@ -36,6 +36,10 @@ import { ParticleSystem } from './rendering/ParticleSystem';
 import { SpeechBubbleRenderer } from './rendering/SpeechBubbleRenderer';
 import { TaskProgressRenderer } from './rendering/TaskProgressRenderer';
 import { MeetingRoomRenderer } from './rendering/MeetingRoomRenderer';
+import { AgentSelectionSystem } from './rendering/AgentSelectionSystem';
+import { MinimapRenderer } from './rendering/MinimapRenderer';
+import { PerformanceOverlay } from './rendering/PerformanceOverlay';
+import { StatsChartRenderer } from './rendering/StatsChartRenderer';
 
 // Services & UI
 import { SoundManager } from './core/SoundManager';
@@ -51,6 +55,8 @@ import { CollaborationSystem } from './agent/CollaborationSystem';
 import { INITIAL_AGENTS, REVIEW_AGENTS } from './agent/AgentData';
 import { registerAllCommands } from './core/CLICommandRegistry';
 import { setupAllEventHandlers } from './core/AppEventHandlers';
+import { logger } from './core/Logger';
+import { recordTaskHistory, registerToolCommands } from './core/ToolCommands';
 import { HUDManager } from './ui/HUDManager';
 import { TaskWorkspace, getTaskMetrics } from './ui/TaskWorkspace';
 
@@ -58,6 +64,10 @@ import { TaskWorkspace, getTaskMetrics } from './ui/TaskWorkspace';
 const TILE_SIZE = 32;
 const MAP_WIDTH = 60;
 const MAP_HEIGHT = 40;
+const MINIMAP_WIDTH = 180;
+const MINIMAP_HEIGHT = 120;
+const CHART_WIDTH = 320;
+const OVERLAY_MARGIN = 12;
 
 export class PixelOfficeApp {
   private app!: PIXI.Application;
@@ -75,6 +85,10 @@ export class PixelOfficeApp {
   private speechBubbleRenderer!: SpeechBubbleRenderer;
   private taskProgressRenderer!: TaskProgressRenderer;
   private meetingRoomRenderer!: MeetingRoomRenderer;
+  private agentSelection!: AgentSelectionSystem;
+  private minimap!: MinimapRenderer;
+  private performanceOverlay!: PerformanceOverlay;
+  private statsChart!: StatsChartRenderer;
 
   private soundManager!: SoundManager;
   private toastManager!: ToastManager;
@@ -146,7 +160,8 @@ export class PixelOfficeApp {
     this.camera = new CameraController(this.rootContainer, w, h);
     this.resetView();
     this.tilemapRenderer = new TilemapRenderer(this.rootContainer, this.app.renderer);
-    this.agentRenderer = new AgentRenderer(this.rootContainer, this.app.renderer);
+    const agentLayer = new PIXI.Container();
+    this.agentRenderer = new AgentRenderer(agentLayer, this.app.renderer);
     this.particleSystem = new ParticleSystem(this.rootContainer, this.app.renderer);
     this.speechBubbleRenderer = new SpeechBubbleRenderer(this.rootContainer);
     this.taskProgressRenderer = new TaskProgressRenderer(this.rootContainer);
@@ -158,6 +173,26 @@ export class PixelOfficeApp {
     // Conference area at tile (12, 3), smaller room at (24, 3)
     this.meetingRoomRenderer.addMeetingRoom('main-conf', { col: 12, row: 3 });
     this.meetingRoomRenderer.addMeetingRoom('video-room', { col: 24, row: 3 });
+
+    // 직원 그림은 나중에 추가되므로 별도 층에 두어야 선택 팝업이 가려지지 않는다.
+    this.rootContainer.addChild(agentLayer);
+    this.agentSelection = new AgentSelectionSystem(this.rootContainer, this.eventBus);
+    this.agentSelection.setupInteraction(this.app);
+
+    // 카메라와 함께 움직이지 않도록 stage에 바로 올린다. AgentSelectionSystem이
+    // stage의 첫 번째 자식을 지도로 쓰므로 rootContainer 뒤에 추가해야 한다.
+    this.minimap = new MinimapRenderer(this.app.stage, MINIMAP_WIDTH, MINIMAP_HEIGHT);
+    this.minimap.renderMap(this.tilemap);
+    this.performanceOverlay = new PerformanceOverlay(this.app.stage);
+    this.performanceOverlay.toggle(); // 처음에는 숨기고 /perf로 켠다
+    this.statsChart = new StatsChartRenderer(this.app.stage);
+    this.positionOverlays(w, h);
+  }
+
+  private positionOverlays(width: number, height: number): void {
+    this.minimap.setPosition(OVERLAY_MARGIN, height - MINIMAP_HEIGHT - OVERLAY_MARGIN);
+    this.performanceOverlay.setPosition(OVERLAY_MARGIN, OVERLAY_MARGIN);
+    this.statsChart.setPosition(width - CHART_WIDTH - OVERLAY_MARGIN, OVERLAY_MARGIN);
   }
 
   /** Put the map's top-left corner, where the desks are, in the corner of the view. */
@@ -177,6 +212,7 @@ export class PixelOfficeApp {
         if (width > 0 && height > 0) {
           this.app.renderer.resize(width, height);
           this.camera.updateScreenSize(width, height);
+          this.positionOverlays(width, height);
         }
       }
     });
@@ -188,6 +224,7 @@ export class PixelOfficeApp {
       const h = gameArea?.clientHeight || window.innerHeight - 100;
       this.app.renderer.resize(w, h);
       this.camera.updateScreenSize(w, h);
+      this.positionOverlays(w, h);
     });
   }
 
@@ -209,6 +246,15 @@ export class PixelOfficeApp {
       (id) => this.runDebateWithVisualization(id),
       (id) => this.orchestrator.getTaskService().getTask(id)
     );
+
+    recordTaskHistory(this.eventBus, id => this.orchestrator.getTaskService().getTask(id));
+    window.addEventListener('error', event => logger.fatal('앱', event.message));
+    window.addEventListener('unhandledrejection', event => logger.error('앱', String(event.reason)));
+    this.eventBus.on<{ agentId: string }>(EventType.CameraFollow, ({ payload }) => {
+      const agent = this.agentManager.getAgent(payload.agentId);
+      if (agent) this.camera.followPosition(agent.getPosition());
+    });
+    this.agentSelection.onSelect(id => { if (id === null) this.camera.clearFollow(); });
 
     // 3. CLI Commands
     registerAllCommands({
@@ -244,6 +290,11 @@ export class PixelOfficeApp {
           schedules: [],
         });
       }
+    });
+
+    registerToolCommands({ cliEngine: this.cliEngine, gitHubService: this.gitHubService }, {
+      togglePerformance: () => this.performanceOverlay.toggle(),
+      toggleCharts: () => this.statsChart.toggle(),
     });
 
     this.taskWorkspace = new TaskWorkspace(
@@ -402,6 +453,11 @@ export class PixelOfficeApp {
       // Rendering
       const snaps = this.agentManager.getAllAgents().map(a => a.getSnapshot());
       this.agentRenderer.update(snaps, deltaTime);
+      this.agentSelection.setAgentCache(snaps);
+      this.agentSelection.update(snaps, deltaTime);
+      const { width, height } = this.app.screen;
+      const center = this.camera.getPosition();
+      this.minimap.update(snaps, center.x, center.y, width, height, this.camera.getZoom());
 
       // UI Update (Throttled)
       if (Math.random() < 0.1) {
@@ -416,6 +472,8 @@ export class PixelOfficeApp {
           fps: Math.round(this.app.ticker.FPS)
         });
         this.hud.updateAgentPanel(snaps);
+        this.performanceOverlay.update(Math.round(this.app.ticker.FPS), snaps.length, report.pending + report.inProgress);
+        this.statsChart.render(snaps, report.completed, tasks.length);
 
         // Update Full Monitor
         const runStats = this.runnerManager.getStats();

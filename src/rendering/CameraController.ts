@@ -85,6 +85,11 @@ export class CameraController {
     return this.currentZoom;
   }
 
+  /** World coordinates currently at the center of the view */
+  getPosition(): Vec2 {
+    return { ...this.currentPosition };
+  }
+
   /** Center camera on world coordinates */
   centerOn(worldX: number, worldY: number): void {
     this.targetPosition.x = worldX;

@@ -91,7 +91,7 @@ P2: EventBus throttle (중간 효과, 사이드이펙트 검토 필요)
 사용자: "게임이 버벅거려"
 옵티마이저:
 1. Bash: 렌더링 루프 프로파일링
-2. Read: GameLoop.ts, Agent.ts update() 분석
+2. Read: main.ts startLoop(), Agent.ts update() 분석
 3. 매 프레임 무거운 연산 식별
 4. 오브젝트 풀링 + 캐싱 전략 제안
 5. Before/After FPS 측정 비교
