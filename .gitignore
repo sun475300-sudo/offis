@@ -2,6 +2,10 @@ node_modules/
 dist/
 release/
 .env
+.env.*
+!.env.example
+*.pem
+*.key
 *.local
 .DS_Store
 out/
