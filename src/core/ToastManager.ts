@@ -70,7 +70,7 @@ export class ToastManager {
   }
 
   private renderToast(toast: Toast): void {
-    if (!this.container) return;
+    if (!this.container) this.init();
 
     const el = document.createElement('div');
     el.className = `toast toast-${toast.type}`;
@@ -111,7 +111,7 @@ export class ToastManager {
     el.appendChild(contentEl);
     el.appendChild(closeBtn);
 
-    this.container.appendChild(el);
+    this.container!.appendChild(el);
 
     // Trigger animation
     requestAnimationFrame(() => {
