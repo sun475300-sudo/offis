@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../core/ChatSystem';
+import { logger } from '../core/Logger';
 
 /**
  * HUDManager - Handles all DOM updates and UI panel management.
@@ -141,6 +142,10 @@ export class HUDManager {
   }
 
   private appendToCLIOutput(text: string, type: string): void {
+    // 화면에는 50줄만 남으므로 전체 기록은 Logger가 보관한다(/logs).
+    if (type === 'error') logger.error('화면', text);
+    else logger.info('화면', text);
+
     const output = document.getElementById('cli-output');
     if (!output) return;
 

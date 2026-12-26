@@ -81,10 +81,10 @@ export class StatsChartRenderer {
     this.renderRoleActivity(agents, 12, 140);
 
     // 3. Task Completion Counter
-    this.renderTaskCounter(completedTasks, totalTasks, 12, 260);
+    this.renderTaskCounter(completedTasks, totalTasks, 12, 312);
 
     // 4. Agent Utilization Metric
-    this.renderUtilization(agents, 12, 320);
+    this.renderUtilization(agents, 12, 368);
   }
 
   private renderStateDistribution(agents: AgentSnapshot[], x: number, y: number): void {
@@ -128,24 +128,26 @@ export class StatsChartRenderer {
 
     // Legend
     let legendX = x;
-    const legendY = barY + 28;
+    let legendY = barY + 28;
     for (const [state, count] of stateCounts) {
+      const legendText = new PIXI.Text(`${state}: ${count}`, {
+        fontFamily: 'monospace', fontSize: 8, fill: 0x8b949e,
+      });
+      if (legendX + 12 + legendText.width > x + barWidth) {
+        legendX = x;
+        legendY += 14;
+      }
+
       const dot = new PIXI.Graphics();
       dot.beginFill(STATE_COLORS[state] ?? 0x888888);
       dot.drawCircle(legendX + 4, legendY + 4, 3);
       dot.endFill();
       this.container.addChild(dot);
 
-      const legendText = new PIXI.Text(`${state}: ${count}`, {
-        fontFamily: 'monospace', fontSize: 8, fill: 0x8b949e,
-      });
       legendText.position.set(legendX + 12, legendY - 1);
       this.container.addChild(legendText);
 
-      legendX += 55;
-      if (legendX > x + 280) {
-        legendX = x;
-      }
+      legendX += legendText.width + 22;
     }
   }
 

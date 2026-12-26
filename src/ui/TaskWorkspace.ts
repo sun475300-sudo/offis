@@ -1,5 +1,6 @@
 import { EventType, GameEvent, IEventBus, TaskInfo, TaskStatus } from '../types';
 import type { Orchestrator } from '../core/Orchestrator';
+import { auditTrail } from '../services/AuditTrail';
 import { loadRecords, removeRecords, saveRecord } from '../services/TaskRecords';
 
 type ExecutionMode = 'demo' | 'live';
@@ -253,6 +254,7 @@ export class TaskWorkspace {
       } else {
         this.orchestrator.configureLLM({ provider: 'mock' });
       }
+      auditTrail.log('config_change', 'execution_mode', select.value, { text: select.value === 'live' ? '실제 AI' : '시뮬레이션' });
       this.setMessage(select.value === 'live' ? '실제 AI 모드입니다. 업무를 보내면 설정된 API 사용량이 발생합니다.' : '시뮬레이션 모드입니다. 실제 AI를 호출하지 않습니다.');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

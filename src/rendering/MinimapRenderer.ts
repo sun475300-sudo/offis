@@ -140,6 +140,11 @@ export class MinimapRenderer {
     const vx = cameraX * scaleX - vw / 2;
     const vy = cameraY * scaleY - vh / 2;
 
-    this.viewportRect.drawRect(vx, vy, vw, vh);
+    // 카메라가 지도 밖을 비춰도 테두리가 미니맵을 벗어나지 않게 한다.
+    const left = Math.max(0, vx);
+    const top = Math.max(0, vy);
+    const right = Math.min(this.minimapWidth, vx + vw);
+    const bottom = Math.min(this.minimapHeight, vy + vh);
+    if (right > left && bottom > top) this.viewportRect.drawRect(left, top, right - left, bottom - top);
   }
 }

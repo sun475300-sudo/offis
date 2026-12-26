@@ -1,3 +1,11 @@
+import { CacheManager } from '../core/CacheManager';
+import { profiler } from './PerformanceProfiler';
+import { rateLimiter } from './RateLimiter';
+import { retryPolicy } from './RetryPolicy';
+
+const HOUR_MS = 60 * 60 * 1000;
+const PR_CACHE_MS = 60 * 1000;
+
 export interface GitHubRepo {
   owner: string;
   name: string;
@@ -63,6 +71,7 @@ export interface GitHubPRFile {
 export class GitHubService {
   private token: string = '';
   private baseUrl: string = 'https://api.github.com';
+  private cache = new CacheManager<string, string>({ maxSize: 20, defaultTTL: PR_CACHE_MS });
 
   constructor() {
     // Auto-detect GitHub token from Vite environment. Trim because
@@ -78,6 +87,36 @@ export class GitHubService {
     } else {
       console.log('[GitHubService] ⚪ No VITE_GITHUB_TOKEN found — API calls will be unauthenticated (rate limited)');
     }
+    this.applyRateLimit();
+    // 읽기 요청만 다시 시도한다. 4xx는 다시 보내도 결과가 같으므로 제외한다.
+    retryPolicy.registerPolicy('github', {
+      maxAttempts: 3, initialDelay: 500, retryableErrors: ['TypeError', 'GitHub API error: 5'],
+    });
+  }
+
+  /** GitHub의 시간당 허용량(토큰 없음 60회, 있음 5,000회)에 맞춘다. */
+  private applyRateLimit(): void {
+    rateLimiter.configure('github_api', { maxRequests: this.token ? 5000 : 60, windowMs: HOUR_MS });
+  }
+
+  /** PR 읽기 요청: 1분 동안 캐시하고, 일시적인 실패만 다시 시도한다. */
+  private async readPR(url: string, acceptDiff = false): Promise<string> {
+    const key = `${acceptDiff ? 'diff' : 'json'}:${url}`;
+    const cached = this.cache.get(key);
+    if (cached !== null) return cached;
+
+    const result = await profiler.profileAsync('GitHub 요청', () => retryPolicy.execute(async () => {
+      const limit = rateLimiter.check('github_api');
+      if (!limit.allowed) {
+        throw new Error(`GitHub 요청 한도에 도달했습니다. 약 ${Math.ceil(limit.resetIn / 60000)}분 뒤 다시 시도하세요.`);
+      }
+      const response = await fetch(url, { headers: this.getHeaders(acceptDiff) });
+      if (!response.ok) throw new Error(`GitHub API error: ${response.status}`);
+      return response.text();
+    }, 'github'));
+    if (!result.success) throw new Error(result.error);
+    this.cache.set(key, result.result!);
+    return result.result!;
   }
 
   setToken(token: string): void {
@@ -86,6 +125,8 @@ export class GitHubService {
     this.token = typeof token === 'string'
       ? token.trim().replace(/^['"]|['"]$/g, '')
       : '';
+    this.cache.clear();
+    this.applyRateLimit();
   }
 
   isAuthenticated(): boolean {
@@ -132,9 +173,7 @@ export class GitHubService {
   async getPRDiff(owner: string, repo: string, prNumber: number): Promise<string> {
     const url = `${this.baseUrl}/repos/${owner}/${repo}/pulls/${prNumber}`;
     try {
-      const response = await fetch(url, { headers: this.getHeaders(true) });
-      if (!response.ok) throw new Error(`GitHub Diff API error: ${response.status}`);
-      return await response.text();
+      return await this.readPR(url, true);
     } catch (e) {
       console.warn('[GitHubService] getPRDiff failed:', e);
       return '';
@@ -297,15 +336,7 @@ export class GitHubService {
 
   async getPullRequest(owner: string, repo: string, prNumber: number): Promise<GitHubPullRequest> {
     const url = `${this.baseUrl}/repos/${owner}/${repo}/pulls/${prNumber}`;
-    const response = await fetch(url, {
-      headers: this.getHeaders(),
-    });
-
-    if (!response.ok) {
-      throw new Error(`GitHub API error: ${response.status}`);
-    }
-
-    const data = await response.json();
+    const data = JSON.parse(await this.readPR(url));
     return {
       number: data.number,
       title: data.title,
