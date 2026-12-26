@@ -27,6 +27,7 @@ const MAX_TRANSCRIPT_CHARS = 24_000;
 
 /** @all calls one representative of each of these roles, in this order. */
 const ROOM_ROLES = [AgentRole.PM, AgentRole.Designer, AgentRole.Frontend, AgentRole.Backend, AgentRole.QA];
+const USER = '사용자';
 const ALL_ALIASES = ['all', '모두', '전체'];
 
 export const ROLE_LABELS: Record<AgentRole, string> = {
@@ -166,7 +167,7 @@ export class GroupChat {
   }
 
   private post(member: ChatMember | null, text: string): void {
-    this.history.push({ speaker: member ? `${member.name}(${ROLE_LABELS[member.role]})` : '사용자', text, mode: this.deps.getMode() });
+    this.history.push({ speaker: member ? `${member.name}(${ROLE_LABELS[member.role]})` : USER, text, mode: this.deps.getMode() });
     this.history = this.history.slice(-MAX_HISTORY);
     this.deps.onMessage(member, text);
   }
@@ -177,13 +178,23 @@ export class GroupChat {
     return this.history.filter(entry => entry.mode === mode);
   }
 
+  /** Older entries are shortened or dropped to fit; the request being answered never is. */
   private transcript(): string {
+    const entries = this.visibleHistory().reverse();
+    const request = entries.find(entry => entry.speaker === USER);
     const lines: string[] = [];
-    let size = 0;
-    for (const entry of this.visibleHistory().reverse()) {
+    let size = request?.text.length ?? 0;
+    let full = false;
+    for (const entry of entries) {
+      if (entry === request) {
+        lines.unshift(`[${entry.speaker}] ${entry.text}`);
+        continue;
+      }
+      if (full) continue;
       const text = entry.text.length > MAX_ENTRY_CHARS ? `${entry.text.slice(0, MAX_ENTRY_CHARS)}… (이하 생략)` : entry.text;
       const line = `[${entry.speaker}] ${text}`;
-      if (size + line.length > MAX_TRANSCRIPT_CHARS) break;
+      full = size + line.length > MAX_TRANSCRIPT_CHARS;
+      if (full) continue;
       size += line.length;
       lines.unshift(line);
     }

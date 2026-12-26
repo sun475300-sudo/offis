@@ -119,6 +119,14 @@ describe('group chat rounds', () => {
     expect(said.at(-1)).toEqual(['임정호', '결정: 금요일']);
   });
 
+  it('gives every speaker the whole current request, however long the replies get', async () => {
+    const { chat, spy } = room(async () => `${'가'.repeat(5000)} @임정호 @한지민 @김철수 @최민호 @황보경`);
+    const request = `@all ${'나'.repeat(11_900)} 마지막조건`;
+    await chat.send(request);
+    expect(spy).toHaveBeenCalledTimes(MAX_REPLIES_PER_ROUND);
+    for (const [prompt] of spy.mock.calls) expect(prompt).toContain(request);
+  });
+
   it('keeps the prompt within the gateway limit for long conversations', async () => {
     const { chat, spy } = room(async () => '가'.repeat(12_000));
     for (let i = 0; i < 5; i++) await chat.send(`@all ${'나'.repeat(11_000)} ${i}`);
