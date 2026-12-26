@@ -129,7 +129,7 @@ export class HUDManager {
     if (!panel) return;
     panel.querySelector('.chat-empty')?.remove();
     const entry = document.createElement('article');
-    entry.className = `workspace-chat-message chat-type-${message.type}`;
+    entry.className = `workspace-chat-message chat-type-${message.type}${message.senderId === 'user' ? ' chat-mine' : ''}`;
     const header = document.createElement('div');
     header.className = 'workspace-chat-sender';
     header.textContent = `${message.senderName} · ${new Date(message.timestamp).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`;
@@ -139,6 +139,14 @@ export class HUDManager {
     panel.appendChild(entry);
     while (panel.children.length > 100) panel.firstElementChild?.remove();
     panel.scrollTop = panel.scrollHeight;
+  }
+
+  setChatStatus(text: string, busy: boolean): void {
+    this.setElementText('chat-status', text);
+    const stop = document.getElementById('btn-chat-stop');
+    if (stop) stop.hidden = !busy;
+    const summary = document.getElementById('btn-chat-summary') as HTMLButtonElement | null;
+    if (summary) summary.disabled = busy;
   }
 
   private appendToCLIOutput(text: string, type: string): void {

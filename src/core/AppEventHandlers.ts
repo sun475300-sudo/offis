@@ -50,7 +50,7 @@ export function setupAllEventHandlers(
         const snap = agent.getSnapshot();
         hud.logSystem(`Assigned to ${agent.name}: "${taskDescription.substring(0, 30)}..."`, 'success');
         sound.playTaskAssigned();
-        toast.info('Task Assigned', `${agent.name}: ${taskDescription.substring(0, 40)}`, 3000);
+        toast.info('업무 배정', `${agent.name}: ${taskDescription.substring(0, 40)}`, 3000);
         const mode = taskId && getTask?.(taskId)?.executionMode === 'live' ? '실제 AI' : '시뮬레이션';
         chat.sendSystemMessage(`[${mode}] ${agent.name}(${snap.role})에게 "${taskDescription.substring(0, 40)}" 배정`);
         
