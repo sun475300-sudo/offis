@@ -13,14 +13,8 @@
 
 위에서부터 중요한 순서다.
 
-1. **브랜치 지우기(사용자가 승인함).** 클라우드에서는 삭제가 거부돼 남아 있다. 모두 `main`에 들어 있다.
-
-   ```powershell
-   git push origin --delete claude/audit-and-coverage claude/bug-sweep-round-2 claude/consolidated-all claude/gpu-acceleration claude/gpu-acceleration-round2 claude/logic-audit-fixes codex/offis-real-workflow-20261207 integrate/resume-20261224
-   ```
-
-2. **실제 AI로 한 번 실행.** 설정 파일에 제공사, 모델, 키를 넣고 계획, 단계별 결과, 재시도를 확인한다. 키는 사용자가 직접 입력한다.
-3. **README의 [이어갈 작업](../README.md#이어갈-작업).** 프로젝트별 기록 보관, 실제 도구 연결, GitHub 적용 흐름, 실제 시험 실행기는 아직 시작하지 않았다. 새 기능이므로 순서를 사용자와 정하고 시작한다.
+1. **실제 AI로 한 번 실행.** 설정 파일에 제공사, 모델, 키를 넣고 계획, 단계별 결과, 재시도를 확인한다. 키는 사용자가 직접 입력한다.
+2. **README의 [이어갈 작업](../README.md#이어갈-작업).** 프로젝트별 기록 보관, 실제 도구 연결, GitHub 적용 흐름, 실제 시험 실행기는 아직 시작하지 않았다. 새 기능이므로 순서를 사용자와 정하고 시작한다.
 
 ## 주의할 점
 
