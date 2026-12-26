@@ -262,7 +262,8 @@ export class PixelOfficeApp {
         const position = member && this.agentManager.getAgent(member.id)?.getSnapshot().position;
         if (position) {
           const line = text.length > 60 ? `${text.slice(0, 60)}…` : text;
-          this.speechBubbleRenderer.addBubble(`chat-${member.id}`, member.id, line, position, 0xffffff, 6000);
+          // One id: only the latest speaker has a bubble, so neighbours stay visible.
+          this.speechBubbleRenderer.addBubble('group-chat', member.id, line, position, 0xffffff, 6000);
         }
       },
       onNotice: text => this.chatSystem.sendSystemMessage(text),
