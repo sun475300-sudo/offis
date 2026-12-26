@@ -37,6 +37,8 @@ Demo results are fixed examples. Press `Ctrl+C` in the terminal to stop the app.
 
 ## Chat with the workers (group chat)
 
+<img src="docs/images/group-chat.png" alt="The group chat on the left, with a worker answering" width="640">
+
 Call workers with `@` in the chat box. They read the earlier messages and answer in turn, and they can call each other.
 
 | Example | Who answers |
@@ -45,7 +47,7 @@ Call workers with `@` in the chat box. They read the earlier messages and answer
 | `@기획 ...` | The planner (기획 means planning) |
 | `@김철수 ...` | The worker with that name |
 
-A message without `@` becomes a new task. One message gets at most eight answers, two per worker. **대화 정리** summarizes the chat and **중단** stops it. The chat is not saved, so reloading the page clears it.
+A message without `@` becomes a new task. One message gets at most eight answers, two per worker. **대화 정리** summarizes the chat and **중단** stops it. The chat is not saved, so reloading the page clears it. The chat box is hidden on screens 860 pixels wide or less, such as phones.
 
 Demo answers are fixed examples. In real AI mode, each answer and each summary calls the AI once and may cost money.
 
