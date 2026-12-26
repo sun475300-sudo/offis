@@ -29,7 +29,7 @@ Closes #
 - [ ] `npm test` 전체 통과 (38+ tests)
 - [ ] `tsc --noEmit` 타입 오류 없음
 - [ ] 새 코드에 테스트 추가됨
-- [ ] OPERATIONS.md / CHANGELOG.md 업데이트 (필요 시)
+- [ ] docs/OPERATIONS.md / CHANGELOG.md 업데이트 (필요 시)
 - [ ] 스크린샷 첨부 (UI 변경 시)
 
 ## 📸 스크린샷 (UI 변경 시)
