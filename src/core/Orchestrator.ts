@@ -71,6 +71,18 @@ export class Orchestrator {
     return this.llmService.getPublicConfig();
   }
 
+  /** One group-chat reply. Tracked like planning so the provider cannot change mid-request. */
+  async completeChat(prompt: string, systemPrompt: string, signal: AbortSignal): Promise<string> {
+    if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
+    const controller = new AbortController();
+    this.planningControllers.add(controller);
+    try {
+      return await this.llmService.complete(prompt, systemPrompt, AbortSignal.any([signal, controller.signal]));
+    } finally {
+      this.planningControllers.delete(controller);
+    }
+  }
+
   private executionOptions(requestPrompt: string): ManagedTaskOptions {
     const config = this.llmService.getPublicConfig();
     return { executionMode: this.llmService.getMode(), requestPrompt, provider: config.provider, model: config.model };

@@ -85,15 +85,26 @@
         <!-- Agent Chat Panel -->
         <div class="sidebar-section chat-section" id="chat-panel">
           <div class="section-header">
-            <span>💬 Agent Chat</span>
+            <span>💬 AI 단톡방</span>
             <button class="btn-minimize" id="btn-minimize-chat">−</button>
           </div>
           <div class="chat-messages" id="chat-messages">
-            <div class="chat-empty">업무 배정과 실행 알림이 표시됩니다.</div>
+            <div class="chat-empty">@all 또는 @이름으로 직원을 부르면 여기서 함께 대화합니다. 업무 배정과 실행 알림도 표시됩니다.</div>
           </div>
+          <div class="chat-tools" id="chat-tools">
+            <button type="button" class="chat-chip" data-mention="@all">@all</button>
+            <button type="button" class="chat-chip" data-mention="@기획">@기획</button>
+            <button type="button" class="chat-chip" data-mention="@디자인">@디자인</button>
+            <button type="button" class="chat-chip" data-mention="@프론트">@프론트</button>
+            <button type="button" class="chat-chip" data-mention="@백엔드">@백엔드</button>
+            <button type="button" class="chat-chip" data-mention="@검토">@검토</button>
+            <button type="button" class="chat-chip chat-chip-action" id="btn-chat-summary">대화 정리</button>
+            <button type="button" class="chat-chip chat-chip-action" id="btn-chat-stop" hidden>중단</button>
+          </div>
+          <div class="chat-status" id="chat-status" role="status"></div>
           <div class="chat-input-wrapper">
-            <input type="text" id="chat-input" class="chat-input" placeholder="새 업무 요청..." aria-label="채팅에서 새 업무 요청" maxlength="12000">
-            <button class="chat-send-btn" id="btn-send-chat" aria-label="업무 요청 전송">▶</button>
+            <input type="text" id="chat-input" class="chat-input" placeholder="@all 대화 · @ 없이 쓰면 새 업무" aria-label="직원을 불러 대화하거나 새 업무 요청" maxlength="12000">
+            <button class="chat-send-btn" id="btn-send-chat" aria-label="채팅 전송">▶</button>
           </div>
         </div>
       </aside>
