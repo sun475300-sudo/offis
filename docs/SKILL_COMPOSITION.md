@@ -15,10 +15,6 @@ Offis MAS의 스킬은 독립 실행도 가능하지만, **조합(composition)**
 | release-notes-generator | CHANGELOG.md + 버전 | GitHub Release + SNS 포스트 | 작성자 |
 | email-template-generator | 목적 + 수신자 + 내용 | 이메일 3종(간결/표준/상세) | 작성자 |
 | meeting-summary-generator | 회의록/트랜스크립트 | 구조화된 회의록 + 액션아이템 + Slack 포맷 | 비서 |
-| code-review-checklist | PR diff | 체크리스트 + 개선 제안 | 리뷰어 |
-| performance-profiler | FPS 데이터 + 코드 | 병목 분석 + 최적화 제안 | 옵티마이저 |
-| i18n-translator | 텍스트 + 언어쌍 | 번역본 + 용어집 항목 | 번역가 |
-| test-generator | 소스 코드 + 요구사항 | Vitest 테스트 파일 | 테스터 |
 
 ---
 
@@ -31,7 +27,7 @@ git log (코더 커밋)
   → changelog-generator         # CHANGELOG.md 생성
   → release-notes-generator     # GitHub Release 문서 생성
   → email-template-generator    # 릴리즈 공지 이메일 작성
-  → i18n-translator             # KO/EN 버전 생성
+  → (번역가 번역)               # KO/EN 버전 생성
 ```
 
 **입력**: `git log --oneline v1.0.0..HEAD`  
@@ -44,9 +40,9 @@ git log (코더 커밋)
 
 ```
 PR diff (코더 제출)
-  → code-review-checklist       # Critical/Warning/Suggestion 분류
-  → test-generator              # 누락 테스트 보완
-  → performance-profiler        # 성능 영향 분석
+  → (리뷰어 코드 리뷰)          # Critical/Warning/Suggestion 분류
+  → (테스터 테스트 작성)        # 누락 테스트 보완
+  → (옵티마이저 성능 분석)      # 성능 영향 분석
   → (리뷰어 최종 승인)
 ```
 
@@ -62,7 +58,7 @@ PR diff (코더 제출)
 회의 트랜스크립트 (비서 수집)
   → meeting-summary-generator   # 구조화된 회의록 + 액션아이템
   → email-template-generator    # 참석자 공유 이메일
-  → i18n-translator             # 다국어 팀 배포용
+  → (번역가 번역)               # 다국어 팀 배포용
 ```
 
 **입력**: 회의 녹취 텍스트  
@@ -75,7 +71,7 @@ PR diff (코더 제출)
 
 ```
 소스 코드 (코더 작성)
-  → test-generator              # Vitest 테스트 파일 생성
+  → (테스터 테스트 작성)        # Vitest 테스트 파일 생성
   → (vitest run --coverage)     # 커버리지 측정
   → changelog-generator         # 테스트 추가 항목 변경이력 반영
 ```
@@ -90,9 +86,9 @@ PR diff (코더 제출)
 
 ```
 성능 이슈 보고 (운영자 감지)
-  → performance-profiler        # 병목 분석 (FPS, 번들 크기)
-  → code-review-checklist       # 최적화 전/후 코드 리뷰
-  → test-generator              # 회귀 방지 테스트
+  → (옵티마이저 성능 분석)      # 병목 분석 (FPS, 번들 크기)
+  → (리뷰어 코드 리뷰)          # 최적화 전/후 코드 리뷰
+  → (테스터 테스트 작성)        # 회귀 방지 테스트
   → changelog-generator         # 최적화 내역 기록
 ```
 
@@ -106,7 +102,7 @@ PR diff (코더 제출)
 
 ```
 릴리즈 노트 (작성자 생성)
-  → i18n-translator             # 10개 언어 번역
+  → (번역가 번역)               # 10개 언어 번역
   → email-template-generator    # 각 언어별 공지 이메일
   → (배포 자동화)
 ```
@@ -124,7 +120,7 @@ PR diff (코더 제출)
   → meeting-summary-generator   # 장애 대응 회의 즉시 요약
   → email-template-generator    # 이해관계자 긴급 통보 이메일
   → changelog-generator         # 인시던트 변경이력 기록
-  → performance-profiler        # 근본원인 성능 분석
+  → (옵티마이저 성능 분석)      # 근본원인 성능 분석
 ```
 
 **입력**: 장애 증상 + 대응 로그  
@@ -137,11 +133,11 @@ PR diff (코더 제출)
 
 ```
 새 기능 코드 (코더 작성)
-  → code-review-checklist       # 코드 품질 확인
-  → test-generator              # 기능 테스트
+  → (리뷰어 코드 리뷰)          # 코드 품질 확인
+  → (테스터 테스트 작성)        # 기능 테스트
   → changelog-generator         # 기능 추가 기록
   → release-notes-generator     # 개발자용 마이그레이션 가이드
-  → i18n-translator             # 다국어 문서화
+  → (번역가 번역)               # 다국어 문서화
 ```
 
 **입력**: 새 API / 컴포넌트 코드  
@@ -169,9 +165,9 @@ PR diff (코더 제출)
 
 | 상황 | 추천 조합 |
 |------|----------|
-| PR 제출 전 | test-generator → code-review-checklist |
+| PR 제출 전 | (테스터 테스트 작성) → (리뷰어 코드 리뷰) |
 | 버전 릴리즈 | changelog-generator → release-notes-generator → email-template-generator |
 | 스프린트 종료 | meeting-summary-generator → changelog-generator |
-| 글로벌 배포 | release-notes-generator → i18n-translator |
+| 글로벌 배포 | release-notes-generator → (번역가 번역) |
 | 장애 대응 | meeting-summary-generator → email-template-generator |
-| 신규 기능 | test-generator → changelog-generator → release-notes-generator |
+| 신규 기능 | (테스터 테스트 작성) → changelog-generator → release-notes-generator |
