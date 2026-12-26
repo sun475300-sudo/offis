@@ -2155,3 +2155,13 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
   .cli-prompt { display: none; }
   .cli-output { max-height: 55px; }
 }
+
+/* AI group chat */
+.chat-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 12px 0; }
+.chat-chip { font-size: 11px; padding: 3px 8px; border: 1px solid var(--border-color); border-radius: 10px; background: transparent; color: var(--text-primary); cursor: pointer; }
+.chat-chip:hover:not(:disabled) { border-color: var(--accent-blue); }
+.chat-chip:disabled { opacity: 0.5; cursor: default; }
+.chat-chip-action { color: var(--accent-blue); }
+.chat-chip[hidden] { display: none; }
+.chat-status { min-height: 16px; padding: 2px 12px; font-size: 11px; color: var(--text-secondary); }
+.chat-mine { text-align: right; }

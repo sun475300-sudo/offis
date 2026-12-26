@@ -35,6 +35,20 @@ The app opens in **demo mode**, which needs no AI key and costs nothing. You nee
 
 Demo results are fixed examples. Press `Ctrl+C` in the terminal to stop the app.
 
+## Chat with the workers (group chat)
+
+Call workers with `@` in the chat box. They read the earlier messages and answer in turn, and they can call each other.
+
+| Example | Who answers |
+|---|---|
+| `@all hello` | Five workers, one for each main role |
+| `@기획 ...` | The planner (기획 means planning) |
+| `@김철수 ...` | The worker with that name |
+
+A message without `@` becomes a new task. One message gets at most eight answers, two per worker. **대화 정리** summarizes the chat and **중단** stops it. The chat is not saved, so reloading the page clears it.
+
+Demo answers are fixed examples. In real AI mode, each answer and each summary calls the AI once and may cost money.
+
 ## Connect a real AI
 
 You need an API key from OpenAI, Claude or MiniMax, and **the provider may charge you**.

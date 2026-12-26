@@ -17,7 +17,7 @@ export class SpeechBubbleRenderer {
   private bubbleGraphics: Map<string, PIXI.Graphics> = new Map();
   private bubbleTexts: Map<string, PIXI.Text> = new Map();
 
-  constructor(parent: PIXI.Container) {
+  constructor(private parent: PIXI.Container) {
     this.container = new PIXI.Container();
     parent.addChild(this.container);
   }
@@ -33,6 +33,9 @@ export class SpeechBubbleRenderer {
       color,
     };
 
+    this.removeBubble(id);
+    // Agents join the scene later; keep bubbles above their name labels.
+    this.parent.addChild(this.container);
     this.bubbles.set(id, bubble);
     this.createBubbleGraphics(bubble);
   }
@@ -65,12 +68,15 @@ export class SpeechBubbleRenderer {
     const radius = 6;
     graphics.drawRoundedRect(0, 0, bubbleWidth, bubbleHeight, radius);
     
-    graphics.moveTo(bubbleWidth / 2 - 6, bubbleHeight);
-    graphics.lineTo(bubbleWidth / 2, bubbleHeight + 8);
-    graphics.lineTo(bubbleWidth / 2 + 6, bubbleHeight);
+    // Stay inside the office's left edge while the tail still points at the speaker.
+    const left = Math.max(4, bubble.position.x - bubbleWidth / 2);
+    const tail = Math.max(radius + 6, bubble.position.x - left);
+    graphics.moveTo(tail - 6, bubbleHeight);
+    graphics.lineTo(tail, bubbleHeight + 8);
+    graphics.lineTo(tail + 6, bubbleHeight);
     graphics.endFill();
     
-    graphics.x = bubble.position.x - bubbleWidth / 2;
+    graphics.x = left;
     graphics.y = bubble.position.y - bubbleHeight - 20;
     
     graphics.addChild(text);
