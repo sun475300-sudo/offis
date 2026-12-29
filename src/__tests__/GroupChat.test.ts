@@ -44,6 +44,16 @@ describe('group chat mentions', () => {
 });
 
 describe('group chat rounds', () => {
+  it('calls Sunwoo as the work assistant by name in both modes', async () => {
+    const demo = room(undefined, 'demo');
+    await demo.chat.send('@선우 오늘 할 일은?');
+    expect(demo.said[1]).toEqual(['선우', expect.stringContaining('업무 비서')]);
+    expect(demo.spy).not.toHaveBeenCalled();
+    const live = room();
+    await live.chat.send('@선우 오늘 할 일은?');
+    expect(live.spy.mock.calls[0][1]).toContain('업무 비서');
+  });
+
   it('answers in order and gives later speakers the earlier replies', async () => {
     let n = 0;
     const { chat, said, spy } = room(async () => `답변${++n}`);

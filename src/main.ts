@@ -57,6 +57,7 @@ import { registerAllCommands } from './core/CLICommandRegistry';
 import { setupAllEventHandlers } from './core/AppEventHandlers';
 import { logger } from './core/Logger';
 import { recordTaskHistory, registerToolCommands } from './core/ToolCommands';
+import { setupTeamOffice } from './ui/TeamOffice';
 import { HUDManager } from './ui/HUDManager';
 import { TaskWorkspace, getTaskMetrics } from './ui/TaskWorkspace';
 
@@ -300,7 +301,7 @@ export class PixelOfficeApp {
     this.taskWorkspace = new TaskWorkspace(
       this.orchestrator,
       this.eventBus,
-      command => this.submitCommand(command),
+      (command, agentId) => this.submitCommand(command, agentId),
       message => this.hud.logError(message),
     );
     this.chatSystem.onMessage(message => this.hud.appendChatMessage(message));
@@ -321,6 +322,11 @@ export class PixelOfficeApp {
       onTyping: member => this.hud.setChatStatus(member ? `${member.name} 답하는 중…` : '', !!member),
     });
     this.setupDOMListeners();
+    setupTeamOffice(this.orchestrator, this.eventBus, this.taskWorkspace, dashboard => {
+      // The hidden pixel dashboard still advances its agents, without rendering the entire scene.
+      this.app.stage.visible = dashboard;
+      this.app.ticker.maxFPS = dashboard ? 0 : 12;
+    });
   }
 
   private setupDOMListeners(): void {
@@ -387,7 +393,7 @@ export class PixelOfficeApp {
     }
   }
 
-  private async submitCommand(raw: string): Promise<boolean> {
+  private async submitCommand(raw: string, agentId?: string): Promise<boolean> {
     const command = raw.trim();
     if (!command || this.submitting) return false;
     this.submitting = true;
@@ -398,7 +404,7 @@ export class PixelOfficeApp {
       if (button) button.disabled = true;
     }
     try {
-      if (command.startsWith('/')) {
+      if (!agentId && command.startsWith('/')) {
         const result = await this.cliEngine.execute(command);
         if (result.output) result.output.split('\n').forEach(line => this.hud.logSystem(line, result.type));
         if (result.type === 'error') {
@@ -409,7 +415,7 @@ export class PixelOfficeApp {
       } else {
         // CommandReceived owns the CLI echo, so the request appears once.
         this.chatSystem.sendMessage('user', '나', 'user', command);
-        await this.orchestrator.processCommand(command);
+        await this.orchestrator.processCommand(command, agentId);
         this.taskWorkspace.setMessage('요청을 접수했습니다. 작업 목록에서 실행 상태와 결과를 확인하세요.');
       }
       return true;

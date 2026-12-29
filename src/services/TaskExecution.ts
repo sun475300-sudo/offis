@@ -1,3 +1,4 @@
+import { getProfile } from '../agent/Directory';
 import { AgentRole, TaskInfo } from '../types';
 
 const ROLE_BRIEFS: Record<AgentRole, string> = {
@@ -13,9 +14,14 @@ const ROLE_BRIEFS: Record<AgentRole, string> = {
 };
 
 /** The current product generates drafts; it has no terminal, browser, or deployment tools. */
-export function buildTaskPrompts(task: TaskInfo, dependencies: TaskInfo[]): { prompt: string; systemPrompt: string } {
+export function buildTaskPrompts(task: TaskInfo, dependencies: TaskInfo[]): { prompt: string; systemPrompt: string; demoReceipt?: string } {
+  const profile = task.requestedAgentId === undefined ? undefined : getProfile(task.requestedAgentId);
+  if (task.requestedAgentId !== undefined && profile?.role !== task.requiredRole) {
+    throw new Error('선택한 직원의 프로필이 변경되었습니다. 직원을 다시 선택해 주세요.');
+  }
+  const brief = profile ? `${profile.title} ${profile.name}입니다. ${profile.brief}` : ROLE_BRIEFS[task.requiredRole];
   const systemPrompt = [
-    `당신은 OFFIS의 ${ROLE_BRIEFS[task.requiredRole]}`,
+    `당신은 OFFIS의 ${brief}`,
     '사용자에게 전달할 구체적인 Markdown 산출물을 작성하세요. 필요하면 파일명과 코드 블록을 포함하세요.',
     '현재 환경은 텍스트와 코드 초안을 작성하는 환경입니다. 외부 검색, 파일 수정, 명령 실행, 테스트, 배포 도구는 연결되어 있지 않습니다.',
     '실행하지 않은 코드·테스트·배포를 실행 또는 검증했다고 주장하지 마세요. 확인이 필요한 사실과 가정을 표시하세요.',
@@ -25,13 +31,22 @@ export function buildTaskPrompts(task: TaskInfo, dependencies: TaskInfo[]): { pr
   const previous = dependencies.map(dep => {
     return `### ${dep.description} (${dep.requiredRole})\n${dep.output ?? ''}`;
   }).join('\n\n');
-  const prompt = [
+  const prompt = profile ? task.requestPrompt ?? task.description : [
     '## 사용자의 원래 요청', task.requestPrompt ?? task.description,
     '\n## 이번 담당 작업', task.description,
     '\n## 앞선 단계에서 받은 산출물', previous || '(앞선 산출물 없음)',
   ].join('\n');
   if (prompt.length > 78_000) {
     throw new Error('원래 요청과 앞선 산출물이 너무 깁니다. 업무를 더 작은 요청으로 나누어 주세요. 내용은 임의로 생략하지 않았습니다.');
+  }
+  if (profile && task.executionMode === 'demo') {
+    const demoReceipt = [
+      `[체험] ${profile.title} ${profile.name}에게 배정했습니다.`,
+      `예상 결과물 · ${profile.deliverable}`,
+      `검토할 점 · ${profile.review}`,
+      '전달 과정을 확인하는 모의 기록입니다. 실제 AI 호출이나 외부 작업은 없었습니다.',
+    ].join('\n');
+    return { systemPrompt, prompt, demoReceipt };
   }
   return { systemPrompt, prompt };
 }

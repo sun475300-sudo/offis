@@ -8,7 +8,11 @@ Offis splits a request into steps and assigns them to AI workers. Watch each wor
 
 [Quick start](#try-it) · [Save and retry](#save-results-and-retry-steps) · [Group chat](#chat-with-the-workers) · [Commands](#in-app-commands) · [Development](#development-and-tests)
 
-![The Offis pixel office in the center and the task form on the right](docs/images/office.png)
+The first screen is **팀 오피스** (Team office). Choose **전체 채팅** (Team chat) to send one goal to the team. Select one of the eight seated workers or search 42 roles under **전체 에이전트** (All agents). Choose **업무 대시보드** (Task dashboard) for the pixel office, group chat, automatic assignment and exports.
+
+[Role inputs and outputs](docs/MYCLAW-ROLES.md) · [Research and test report](docs/MYCLAW-REVIEW.md) (Korean)
+
+![The dashboard with the pixel office in the center and the task form on the right](docs/images/office.png)
 
 ## Try it
 
@@ -26,7 +30,7 @@ pnpm run dev
 The project-level `hoisted` setting lets TypeScript find the Node.js types used by the tests during the build.
 The browser setup skips installation scripts. For the desktop version, see the [desktop app guide](docs/ELECTRON_GUIDE.md) in Korean.
 
-1. Open <http://127.0.0.1:3000>. In the **업무** (Tasks) tab on the right, check that **시뮬레이션 · AI 호출 없음** (Simulation · no AI calls) is selected.
+1. Open <http://127.0.0.1:3000>. In **업무 대시보드 → 업무** (Task dashboard → Tasks), check that **시뮬레이션 · AI 호출 없음** (Simulation · no AI calls) is selected.
 2. Enter this request under **어떤 결과가 필요한가요?** (What result do you need?) or select **보고서 예시** (Sample report) to fill in the form.
 
    > Write a recruitment notice for our drone soccer club. Put the meeting time and what to bring in a table.
@@ -36,9 +40,32 @@ The browser setup skips installation scripts. For the desktop version, see the [
 
 <img src="docs/images/result.png" alt="A completed review card with the sample output expanded" width="370">
 
+## Make something together in team chat
+
+In **전체 채팅**, describe your goal and constraints. Select a starter to fill the composer, edit it and send. No mentions are needed.
+
+1. Sunwoo registers the project and assigns one to four tasks from the directory of 42 roles. Expand **분담안 보기** to see the plan.
+2. Each worker gets the goal, the plan and any required contributions. A website project can start design and copywriting together, then pass both drafts to the site specialist.
+3. An acceptance reviewer checks the work against the goal. The project manager receives every contribution and the review, then prepares a consolidated draft. Use **Markdown 저장** to download it.
+4. **이어서 수정** creates a revision using the selected request and final draft. Other requests stay separate. **재시도** resumes unfinished steps in the same mode, keeping successful results.
+
+Simulation uses local rules and sample templates. The website example offers a sandboxed static preview and **HTML 예시 저장** to download the sample. A full live run can make **4–7 billable calls** for planning, one to four work steps, review and integration. Revisions and retries may incur additional charges. Generated text and code are drafts. Offis does not run or deploy them, run the proposed tests or send external messages.
+
+The dashboard group chat keeps `@all` for discussions. **전체 채팅에서 만들기** opens the project composer for review before sending. Closing the browser interrupts work. Reloading does not resubmit it.
+
+## Assign a task to one worker
+
+1. Select **선우** (Sunwoo) in the office. Choose **업무 예시** (Example) to fill the form. Each profile lists the inputs, output and review criteria.
+2. Edit the request and press **Enter** or the arrow button to send. **Shift+Enter** inserts a line break. Each worker retains their unsent draft until you reload.
+3. Expand **처리 이력** (History) to review registration, assignment, execution, outcome and retries. Simulation shows a receipt. A live direct assignment makes one call. Each request is independent, so include any previous text the worker needs.
+
+Busy workers queue new assignments. Up to three AI calls can run at once per tab. In the task dashboard you can also use **에이전트 선택** (Select agent) and return to **변경 → 팀 자동 배정** (Change → Automatic team assignment).
+
+Sunwoo is an Offis assistant. Mention `@선우` in group chat to call this worker. MyClaw skills, integrations and schedules are reference information. Offis does not sign into those services, run scheduled jobs, send emails or edit videos.
+
 ## Save results and retry steps
 
-In live mode, the AI plans **one to eight steps**. Workers take turns and use the results of the earlier steps they depend on.
+With automatic assignment in live mode, the AI plans **one to eight steps**. Workers take turns and use the results of the earlier steps they depend on.
 
 ![A request becomes a plan, workers complete the steps in order and you can save the results](docs/images/how-it-works-en.svg)
 
@@ -50,7 +77,7 @@ In live mode, the AI plans **one to eight steps**. Workers take turns and use th
 | Stop a step | Select **취소** (Cancel). The card will show the step as failed. |
 | Retry a step | Return to the original mode and select **재시도** (Retry). Retry any failed prerequisites first. |
 
-The browser keeps the **50 most recent task cards**. A single request can create several cards.
+The browser keeps the **50 most recent task cards** plus unfinished work, its prerequisites, complete project threads at the cutoff and their revision sources. Reloading flags unfinished tasks for review without resending them. Check the original tab if it still has a request in progress. A single request can create several cards.
 Each address and port has its own history. Download any results you want to keep.
 
 ## Connect an AI provider
@@ -79,7 +106,7 @@ Each address and port has its own history. Download any results you want to keep
 > [!WARNING]
 > Keep the API key in your local `.env` file. Never prefix the key variable with `VITE_`, paste the key into a request or chat, or upload it to GitHub.
 
-Offis makes one call to plan the work and one per step. A three-step task takes four calls if it succeeds on the first try.
+With automatic assignment, Offis makes one call to plan the work and one per step. A three-step task takes four calls if it succeeds on the first try.
 The default output limit is 4,096 tokens per call. The server waits up to 60 seconds per request.
 Your provider may charge for retries and requests sent before cancellation.
 
@@ -126,7 +153,7 @@ pnpm run build
 pnpm run preview
 ```
 
-The tests use mock AI responses. Paid API calls have yet to be verified.
+The tests use mock AI responses. Paid API calls have yet to be verified. With Python Playwright and system Chromium available, run `python scripts/check-team-office.py` and `python scripts/check-project-chat.py` against the development server for routing, recovery and team handoffs.
 Open <http://127.0.0.1:4173> after the preview server starts. Both development and preview servers include the AI gateway.
 Hosting the static `dist/` files alone leaves out the gateway.
 

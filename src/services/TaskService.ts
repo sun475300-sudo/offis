@@ -5,7 +5,9 @@ import {
   IEventBus,
   ITilemap,
   LLMTaskDecomposition,
+  ProjectStep,
   TaskInfo,
+  TaskLifecycleEvent,
   TaskPriority,
   TaskStatus,
 } from '../types';
@@ -13,6 +15,12 @@ import {
 export interface ManagedTaskOptions {
   executionMode: 'demo' | 'live';
   requestPrompt: string;
+  requestedAgentId?: string;
+  /** Supplied by the local coordinator only, never read from a model's decomposition. */
+  project?: {
+    members: { agentId: string; phase: ProjectStep['phase'] }[];
+    source?: TaskInfo;
+  };
   provider: string;
   model?: string;
 }
@@ -24,6 +32,8 @@ export interface ManagedTaskOptions {
 export class TaskService {
   private tasks: Map<string, TaskInfo> = new Map();
   private taskIdCounter: number = 0;
+  // getRandomValues also works on HTTP LAN previews where randomUUID is unavailable.
+  private readonly instanceId = crypto.getRandomValues(new Uint32Array(3)).join('-');
 
   // Map roles to designated work desks on the office tilemap
   private readonly roleDeskMap: Map<AgentRole, GridCell[]> = new Map([
@@ -48,8 +58,10 @@ export class TaskService {
     // Validate the whole plan before inserting anything. A rejected plan must
     // not leave a partially executable queue behind.
     if (execution) this.validatePlan(decompositions);
+    const project = execution?.project;
+    if (project && project.members.length !== decompositions.length) throw new Error('팀 배정 정보가 누락되었습니다.');
     const planIds = decompositions.map((step, i) => step.id ?? `step-${i + 1}`);
-    const taskIds = decompositions.map(() => `task-${++this.taskIdCounter}-${Date.now()}`);
+    const taskIds = decompositions.map(() => `task-${++this.taskIdCounter}-${this.instanceId}`);
     const idMap = new Map(planIds.map((id, i) => [id, taskIds[i]]));
 
     for (const [index, decomp] of decompositions.entries()) {
@@ -79,13 +91,27 @@ export class TaskService {
           managedExecution: true,
           executionMode: execution.executionMode,
           requestPrompt: execution.requestPrompt,
+          requestedAgentId: project?.members[index].agentId ?? execution.requestedAgentId,
+          ...(project && {
+            project: {
+              id: parentTaskId ?? taskId, phase: project.members[index].phase,
+              sourceId: project.source?.project?.id,
+              ...(execution.executionMode === 'demo' && project.source && {
+                demoContext: project.source.project?.demoContext ?? project.source.requestPrompt,
+              }),
+            },
+          }),
           provider: execution.provider,
           model: execution.model,
-          dependencyTaskIds: (decomp.dependencies ?? (index ? [planIds[index - 1]] : []))
-            .map(id => idMap.get(id)!),
+          dependencyTaskIds: [
+            ...(project?.source ? [project.source.id] : []),
+            ...(project && parentTaskId ? [parentTaskId] : []),
+            ...(decomp.dependencies ?? (index ? [planIds[index - 1]] : [])).map(id => idMap.get(id)!),
+          ],
         } : {}),
       };
 
+      this.record(task, 'registered', task.createdAt);
       this.tasks.set(taskId, task);
       created.push(task);
     }
@@ -112,10 +138,11 @@ export class TaskService {
 
   markAssigned(taskId: string, agentId: string): void {
     const task = this.tasks.get(taskId);
-    if (task && task.status === TaskStatus.Pending) {
+    if (task && task.status === TaskStatus.Pending && (!task.requestedAgentId || agentId === task.requestedAgentId)) {
       task.status = TaskStatus.Assigned;
       task.assignedAgentId = agentId;
       task.lastPulse = Date.now();
+      this.record(task, 'assigned', task.lastPulse);
       this.notify(task);
     }
   }
@@ -135,7 +162,8 @@ export class TaskService {
       // measures inactivity from lastPulse) doesn't reset a task that
       // just started.
       task.lastPulse = Date.now();
-      task.startedAt = Date.now();
+      task.startedAt = task.lastPulse;
+      this.record(task, 'started', task.startedAt);
       this.notify(task);
     }
   }
@@ -149,19 +177,21 @@ export class TaskService {
     task.progress = 1;
     task.completedAt = Date.now();
     task.error = undefined;
+    this.record(task, 'completed', task.completedAt);
     this.notify(task);
     // NOTE: Do NOT re-emit TaskCompleted here — the caller (Orchestrator) already
     // received the event from Agent. Re-emitting would cause infinite recursion.
     return true;
   }
 
-  markFailed(taskId: string, error: string = '작업 실행에 실패했습니다.'): boolean {
+  markFailed(taskId: string, error = '작업 실행에 실패했습니다.', type: 'failed' | 'cancelled' | 'interrupted' = 'failed'): boolean {
     const task = this.tasks.get(taskId);
     if (!task || task.status === TaskStatus.Failed || task.status === TaskStatus.Completed) return false;
     task.status = TaskStatus.Failed;
     task.error = error;
     task.output = undefined;
     task.completedAt = Date.now();
+    this.record(task, type, task.completedAt, error);
     this.notify(task);
     // NOTE: Do NOT re-emit TaskFailed here — the caller (Orchestrator) already
     // received the event from Agent. Re-emitting would cause infinite recursion.
@@ -185,16 +215,22 @@ export class TaskService {
       task.provider = execution.provider;
       task.model = execution.model;
     }
+    this.record(task, 'retried', task.lastPulse);
     this.notify(task);
     return true;
   }
 
   /** Put saved records back. Work cut off by a restart fails, so nothing re-runs or bills on its own. */
-  restore(records: TaskInfo[]): void {
+  restore(records: TaskInfo[], persistInterrupted?: (task: TaskInfo) => void): void {
     for (const task of records) {
+      if (this.tasks.has(task.id)) continue;
       if (task.status !== TaskStatus.Completed && task.status !== TaskStatus.Failed) {
         task.status = TaskStatus.Failed;
-        task.error = '창이 닫혀 중단된 업무입니다. 필요하면 재시도하세요.';
+        task.error = '이 창에서 결과를 확인할 수 없습니다. 다른 창에서 진행 중인지 확인하고 중단된 업무만 재시도하세요.';
+        task.output = undefined;
+        task.completedAt = Date.now();
+        this.record(task, 'interrupted', task.completedAt, task.error);
+        persistInterrupted?.(task);
       }
       this.tasks.set(task.id, task);
     }
@@ -206,6 +242,12 @@ export class TaskService {
     if (all.some(t => t.status !== TaskStatus.Completed && t.status !== TaskStatus.Failed)) return [];
     this.tasks.clear();
     return all;
+  }
+
+  private record(task: TaskInfo, type: TaskLifecycleEvent['type'], at: number, reason?: string): void {
+    if (!task.managedExecution) return;
+    const agentId = task.assignedAgentId ?? task.requestedAgentId;
+    (task.history ??= []).push({ type, at, ...(agentId && { agentId }), ...(reason && { reason }) });
   }
 
   private notify(task: TaskInfo): void {

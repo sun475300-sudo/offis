@@ -1,7 +1,10 @@
 import { EventType, GameEvent, IEventBus, TaskInfo, TaskStatus } from '../types';
+import { AgentProfile, getProfile } from '../agent/Directory';
+import { setupAgentPicker } from './AgentPicker';
 import type { Orchestrator } from '../core/Orchestrator';
 import { auditTrail } from '../services/AuditTrail';
-import { loadRecords, removeRecords, saveRecord } from '../services/TaskRecords';
+import { appendHistory, historyLine, needsResultCheck } from './TaskHistory';
+import { canRetryRecords, loadRecords, removeRecords, saveRecord } from '../services/TaskRecords';
 
 type ExecutionMode = 'demo' | 'live';
 type WorkspaceTask = TaskInfo & {
@@ -37,7 +40,7 @@ export function getTaskMetrics(tasks: readonly WorkspaceTask[]) {
   // A moving sprite or an elapsed demo timer is never an AI result.
   const live = tasks.filter(task => task.executionMode === 'live');
   const completed = live.filter(task => task.status === TaskStatus.Completed && !!task.output?.trim());
-  const failed = live.filter(task => task.status === TaskStatus.Failed);
+  const failed = live.filter(task => task.status === TaskStatus.Failed && !needsResultCheck(task));
   const measured = completed.filter(task =>
     typeof task.startedAt === 'number' && typeof task.completedAt === 'number'
     && Number.isFinite(task.startedAt) && Number.isFinite(task.completedAt)
@@ -69,9 +72,16 @@ export function taskExportRecord(task: WorkspaceTask) {
     description: task.description,
     role: task.requiredRole,
     status: task.status,
+    ...(task.project && { project: { id: task.project.id, phase: task.project.phase, sourceId: task.project.sourceId } }),
     executionMode: task.executionMode ?? 'demo',
     requestPrompt: task.requestPrompt ?? null,
     assignedAgentId: task.assignedAgentId,
+    ...(task.requestedAgentId ? {
+      requestedAgentId: task.requestedAgentId,
+      requestedAgentName: getProfile(task.requestedAgentId)?.name,
+      requestedAgentTitle: getProfile(task.requestedAgentId)?.title,
+    } : {}),
+    history: task.history?.map(({ type, at, agentId, reason }) => ({ type, at: timestamp(at), agentId, reason })),
     dependencyTaskIds: [...(task.dependencyTaskIds ?? [])],
     provider: task.provider ?? null,
     model: task.model ?? null,
@@ -89,14 +99,17 @@ export function taskMarkdown(task: WorkspaceTask): string {
   return [
     '# Offis 작업 결과', '',
     `- 작업 ID: ${record.id}`, `- 실행 모드: ${mode}`,
-    `- 담당 역할: ${roleNames[record.role] ?? record.role}`,
-    `- 상태: ${statusNames[record.status] ?? record.status}`,
+    ...(record.project ? [`- 전체 채팅 프로젝트: ${record.project.id}`] : []),
+    `- 담당 역할: ${record.requestedAgentTitle ?? roleNames[record.role] ?? record.role}`,
+    ...(record.requestedAgentId ? [`- 지정 직원: ${record.requestedAgentName ?? record.requestedAgentId}`] : []),
+    `- 상태: ${needsResultCheck(task) ? '결과 확인 필요' : statusNames[record.status] ?? record.status}`,
     `- 공급자 / 모델: ${record.provider ?? '해당 없음'} / ${record.model ?? '해당 없음'}`,
     `- 요청 시각: ${record.createdAt ?? '미기록'}`,
     `- 시작 시각: ${record.startedAt ?? '미기록'}`,
     `- 종료 시각: ${record.completedAt ?? '미기록'}`, '',
     '## 업무', '', record.description, '',
     ...(record.requestPrompt ? ['## 원래 요청', '', record.requestPrompt, ''] : []),
+    ...(task.history?.length ? ['## 처리 이력', '', ...task.history.map(event => '- ' + historyLine(event)), ''] : []),
     '## 결과', '', record.output || '생성된 결과 없음', '',
     ...(record.error ? ['## 오류', '', record.error, ''] : []),
     'AI 응답은 검토가 필요한 초안입니다. 시뮬레이션 기록은 실제 업무 성과를 의미하지 않습니다.', '',
@@ -125,6 +138,8 @@ export class TaskWorkspace {
   private serverStatus: ServerStatus | null = null;
   private checking = false;
   private submitting = false;
+  readonly openDirectory: ReturnType<typeof setupAgentPicker>;
+  private selectedAgent?: AgentProfile;
   private lastSignature = '';
   private actionPending = new Set<string>();
   private detach: Array<() => void> = [];
@@ -132,9 +147,16 @@ export class TaskWorkspace {
   constructor(
     private orchestrator: Orchestrator,
     eventBus: IEventBus,
-    private submitCommand: (command: string) => Promise<boolean>,
+    private submitCommand: (command: string, agentId?: string) => Promise<boolean>,
     private logError: (message: string) => void,
   ) {
+    this.openDirectory = setupAgentPicker(agent => {
+      this.selectedAgent = agent;
+      this.setBusy(this.submitting);
+      this.setMessage(agent
+        ? '선택한 직원 한 명이 담당합니다. 실제 AI 모드에서는 한 번 호출합니다.'
+        : '여러 직원이 업무를 나눠 진행합니다.');
+    });
     const form = document.getElementById('task-request-form');
     form?.addEventListener('submit', event => {
       event.preventDefault();
@@ -149,15 +171,29 @@ export class TaskWorkspace {
     document.getElementById('btn-clear-tasks')?.addEventListener('click', () => {
       const service = this.orchestrator.getTaskService();
       if (!window.confirm(`업무 기록 ${service.getAllTasks().length}건을 지울까요? 지운 기록은 되돌릴 수 없습니다.`)) return;
-      removeRecords(localStorage, service.clearFinished());
+      try {
+        if (!removeRecords(localStorage, service.getAllTasks())) {
+          this.setMessage('다른 창에서 변경되었거나 진행 중인 업무가 있어 지우지 않았습니다. 새로고침 후 확인하세요.', true);
+          return;
+        }
+        service.clearFinished();
+      } catch { warnStorage(); }
       this.refresh();
     });
-    this.orchestrator.getTaskService().restore(loadRecords(localStorage));
+    const warnStorage = () => {
+      const warning = document.getElementById('storage-warning');
+      if (warning) warning.textContent = '업무 기록을 읽거나 저장할 수 없습니다. 창을 닫기 전에 대시보드에서 결과를 저장하세요.';
+    };
+    try {
+      this.orchestrator.getTaskService().restore(loadRecords(localStorage), task => {
+        try { saveRecord(localStorage, task); } catch { warnStorage(); }
+      });
+    } catch { warnStorage(); }
     const save = (event: GameEvent<unknown>) => {
       const { task } = event.payload as { task: TaskInfo };
       if (!task.managedExecution) return;
       try { saveRecord(localStorage, task); } catch {
-        this.setMessage('이 브라우저에 업무 기록을 저장하지 못했습니다. 창을 닫기 전에 결과를 파일로 저장하세요.', true);
+        warnStorage();
       }
     };
     eventBus.on(EventType.TaskUpdated, save);
@@ -186,7 +222,8 @@ export class TaskWorkspace {
     const submit = document.getElementById('btn-task-submit') as HTMLButtonElement | null;
     if (submit) {
       submit.disabled = busy;
-      submit.textContent = busy ? '요청 처리 중…' : '업무 시작';
+      submit.textContent = busy ? '요청 처리 중…'
+        : this.selectedAgent ? `${this.selectedAgent.name}에게 맡기기` : '업무 시작';
     }
     const form = document.getElementById('task-request-form');
     form?.setAttribute('aria-busy', String(busy));
@@ -205,7 +242,7 @@ export class TaskWorkspace {
     const input = document.getElementById('task-request-text') as HTMLTextAreaElement | null;
     const command = input?.value.trim() ?? '';
     if (!command || this.submitting) return;
-    const success = await this.submitCommand(command);
+    const success = await this.submitCommand(command, this.selectedAgent?.id);
     if (success && input && input.value.trim() === command) input.value = '';
   }
 
@@ -299,7 +336,7 @@ export class TaskWorkspace {
             && (!serverStatus.model || task.model === serverStatus.model))
           .sort((a, b) => b.completedAt! - a.completedAt!);
         const last = calls[0];
-        const outcome = last?.status === TaskStatus.Completed && last.output?.trim()
+        const outcome = last && needsResultCheck(last) ? '최근 업무 결과 확인 필요' : last?.status === TaskStatus.Completed && last.output?.trim()
           ? '최근 응답 수신됨'
           : last?.status === TaskStatus.Failed ? '최근 업무 실패·취소 · 오류 확인' : '설정됨, 응답 확인 전';
         connection.textContent = `${this.serverStatus.provider} · ${this.serverStatus.model ?? '서버 기본 모델'} · ${outcome}`;
@@ -315,12 +352,13 @@ export class TaskWorkspace {
     this.lastSignature = signature;
     const list = document.getElementById('task-results');
     if (!list) return;
-    const openIds = new Set(Array.from(list.querySelectorAll<HTMLDetailsElement>('details[open]')).map(node => node.dataset.taskId));
+    const openIds = new Set(Array.from(list.querySelectorAll<HTMLDetailsElement>('.task-output[open]')).map(node => node.dataset.taskId));
+    const histories = new Set(Array.from(list.querySelectorAll<HTMLDetailsElement>('.task-history[open]')).map(node => node.dataset.taskId));
     list.replaceChildren();
     if (!tasks.length) {
       list.appendChild(element('p', 'task-empty', '첫 업무를 입력하세요. 담당 직원과 결과가 여기에 표시됩니다.'));
     } else {
-      for (const task of [...tasks].reverse()) list.appendChild(this.taskCard(task, openIds.has(task.id)));
+      for (const task of [...tasks].reverse()) list.appendChild(this.taskCard(task, openIds.has(task.id), histories.has(task.id)));
     }
     const exportButton = document.getElementById('btn-export-tasks') as HTMLButtonElement | null;
     if (exportButton) exportButton.disabled = tasks.length === 0;
@@ -329,24 +367,28 @@ export class TaskWorkspace {
     const summary = document.getElementById('task-results-summary');
     if (summary) {
       const stats = getTaskMetrics(tasks);
-      summary.textContent = `실제 AI ${stats.total}건 · 결과 ${stats.completed}건 · 실패 ${stats.failed}건 · 시뮬레이션 ${stats.demo}건`;
+      const unchecked = tasks.filter(t => t.executionMode === 'live' && needsResultCheck(t)).length;
+      summary.textContent = `실제 AI ${stats.total}건 · 결과 ${stats.completed}건 · 실패 ${stats.failed}건${unchecked ? ` · 확인 필요 ${unchecked}건` : ''} · 시뮬레이션 ${stats.demo}건`;
     }
   }
 
-  private taskCard(task: WorkspaceTask, wasOpen: boolean): HTMLElement {
+  private taskCard(task: WorkspaceTask, wasOpen: boolean, historyOpen: boolean): HTMLElement {
     const mode = task.executionMode ?? 'demo';
     const card = element('article', 'task-card');
     card.dataset.status = task.status;
     card.dataset.taskId = task.id;
     const meta = element('div', 'task-card-meta');
     meta.appendChild(element('span', `task-mode task-mode-${mode}`, mode === 'live' ? '실제 AI' : '시뮬레이션'));
-    let status = statusNames[task.status] ?? task.status;
+    let status = needsResultCheck(task) ? '결과 확인 필요' : statusNames[task.status] ?? task.status;
     if (mode === 'demo' && task.status === TaskStatus.Completed) status = '시뮬레이션 종료';
     if (mode === 'live' && task.status === TaskStatus.Completed && !task.output?.trim()) status = '결과 없음 · 확인 필요';
     meta.appendChild(element('span', 'task-card-status', status));
     card.appendChild(meta);
     card.appendChild(element('h3', 'task-card-title', task.description));
-    card.appendChild(element('p', 'task-card-role', `${roleNames[task.requiredRole] ?? task.requiredRole}${task.assignedAgentId ? ` · ${task.assignedAgentId}` : ''}`));
+    const profile = task.requestedAgentId ? getProfile(task.requestedAgentId) : undefined;
+    card.appendChild(element('p', 'task-card-role', profile
+      ? `${profile.name} · ${profile.title} · ${task.project ? '전체 채팅' : '직접 배정'}`
+      : `${roleNames[task.requiredRole] ?? task.requiredRole}${task.assignedAgentId ? ` · ${task.assignedAgentId}` : ''}`));
     if (task.dependencyTaskIds?.length) card.appendChild(element('p', 'task-card-role', `선행 업무 ${task.dependencyTaskIds.length}건`));
     if (task.error) card.appendChild(element('p', 'task-card-error', task.error));
     if (task.output) {
@@ -360,6 +402,7 @@ export class TaskWorkspace {
     } else if (task.status === TaskStatus.Completed && mode === 'demo') {
       card.appendChild(element('p', 'task-card-role', '배분·이동 시뮬레이션이 끝났습니다. 실제 AI 결과는 없습니다.'));
     }
+    appendHistory(card, task, historyOpen);
     const actions = element('div', 'task-card-actions');
     const addButton = (label: string, action: () => void, disabled = false) => {
       const button = element('button', 'workspace-button', label);
@@ -374,10 +417,28 @@ export class TaskWorkspace {
     if ([TaskStatus.Pending, TaskStatus.Assigned, TaskStatus.InProgress].includes(task.status)) {
       addButton('취소', () => { void this.taskAction(task.id, 'cancel'); }, this.actionPending.has(task.id));
     } else if (task.status === TaskStatus.Failed || ['cancelled', 'canceled'].includes(task.status)) {
-      addButton('재시도', () => { void this.taskAction(task.id, 'retry'); }, this.actionPending.has(task.id));
+      addButton(task.project ? '팀 작업 이어가기' : '재시도', () => { void this.taskAction(task.id, 'retry'); }, this.actionPending.has(task.id));
     }
     card.appendChild(actions);
     return card;
+  }
+
+  async retry(id: string): Promise<void> {
+    const task = this.orchestrator.getTaskService().getTask(id);
+    if (!task || task.status !== TaskStatus.Failed) return;
+    if (task.project) return this.retryProject(task.project.id);
+    if (!await canRetryRecords(localStorage, [task], () => this.orchestrator.retryTask(id))) {
+      throw new Error('다른 창에서 처리 중이거나 결과가 변경되었습니다. 새로고침해 확인하세요.');
+    }
+  }
+
+  async retryProject(projectId: string): Promise<void> {
+    const failed = this.orchestrator.getTaskService().getAllTasks().filter(task =>
+      task.project?.id === projectId && task.status === TaskStatus.Failed);
+    if (!failed.length) return;
+    if (!await canRetryRecords(localStorage, failed, () => this.orchestrator.retryProject(projectId))) {
+      throw new Error('다른 창에서 처리 중이거나 결과가 변경되었습니다. 새로고침해 확인하세요.');
+    }
   }
 
   private async taskAction(id: string, action: 'cancel' | 'retry'): Promise<void> {
@@ -385,7 +446,7 @@ export class TaskWorkspace {
     this.actionPending.add(id);
     try {
       if (action === 'cancel') await this.orchestrator.cancelTask(id);
-      else await this.orchestrator.retryTask(id);
+      else await this.retry(id);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.setMessage(message, true);

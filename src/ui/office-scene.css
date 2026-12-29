@@ -1,0 +1,102 @@
+.office-avatar {
+  display: inline-block;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background-image: url('./office.png');
+}
+.office-avatar svg { display: block; width: 100%; height: 100%; }
+
+#office-scene {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+  background: #f5c89c;
+}
+.office-stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  /* Crop only the edges of the room. The people and desks remain in view. */
+  width: clamp(100%, 145cqh, 126%);
+  height: clamp(100%, 64cqw, 107%);
+  background: url('./office.png') center / 100% 100% no-repeat;
+}
+.office-seat {
+  position: absolute;
+  width: calc(220 / 1536 * 100%);
+  height: calc(220 / 1024 * 100%);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow: visible;
+  transform: translate(-50%, -35%);
+}
+.office-bubble, .office-name {
+  position: absolute;
+  white-space: nowrap;
+  transition: scale .18s ease;
+}
+.office-bubble {
+  translate: -50% -113%;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  width: clamp(21px, 4.4cqw, 48px);
+  height: clamp(15px, 3.1cqw, 34px);
+  font: bold clamp(8px, 1.35cqw, 15px)/1 Arial, sans-serif;
+  letter-spacing: .12em;
+  color: #756964;
+  background: white;
+  box-shadow: 0 2px 7px #57301229;
+}
+.office-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -15%;
+  left: 42%;
+  width: 21%;
+  height: 23%;
+  background: inherit;
+  clip-path: polygon(0 0, 100% 0, 10% 100%);
+}
+.office-name {
+  translate: -50% -50%;
+  padding: .35em .85em;
+  border-radius: 999px;
+  color: #302620;
+  text-shadow: 0 0 3px #fff, 0 1px 2px #fff;
+  font-size: clamp(9px, 1.25cqw, 13px);
+  font-weight: 650;
+  line-height: 1.25;
+}
+.office-seat[data-status="completed"] .office-bubble { color: #11744c; font-size: clamp(10px, 2cqw, 23px); }
+.office-seat[data-status="failed"] .office-bubble { color: #af3921; font-size: clamp(10px, 2cqw, 23px); }
+.office-seat[data-status="in_progress"] .office-bubble,
+.office-seat[data-status="assigned"] .office-bubble { color: #346dda; }
+.office-seat[data-status="pending"] .office-bubble { color: #994b0c; }
+.office-seat[data-mode="demo"] .office-bubble {
+  color: #80452d;
+  min-width: 26px;
+  font: 600 clamp(9px, 1.2cqw, 13px)/1 var(--font-sans);
+  letter-spacing: 0;
+}
+.office-seat:is(:hover, :focus-visible) .office-name { background: #383433; color: white; text-shadow: none; scale: 1.08; }
+.office-seat:is(:hover, :focus-visible) .office-bubble { scale: 1.12; }
+#office-scene .office-seat:focus-visible {
+  outline: 3px solid white;
+  outline-offset: -3px;
+  box-shadow: 0 0 0 2px #5a2d18;
+}
+@media (prefers-reduced-motion: reduce) {
+  .office-bubble, .office-name { transition: none; }
+}

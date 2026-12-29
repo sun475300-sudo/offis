@@ -30,6 +30,12 @@ describe('actual task metrics', () => {
     expect(metrics).toEqual({ total: 3, completed: 1, failed: 1, demo: 1, successRate: '50%', averageTime: '2.5초' });
   });
 
+  it('does not report an interrupted local view as a confirmed provider failure', () => {
+    const restored = task({ executionMode: 'live', status: TaskStatus.Failed, history: [{ type: 'interrupted', at: 3000 }] });
+    expect(getTaskMetrics([restored])).toMatchObject({ failed: 0, successRate: '미측정' });
+    expect(taskMarkdown(restored)).toContain('결과 확인 필요');
+  });
+
   it('never treats a completed flag without a nonempty output as an actual result', () => {
     const metrics = getTaskMetrics([
       task({ executionMode: 'live', status: TaskStatus.Completed }),
@@ -87,6 +93,22 @@ describe('task exports', () => {
     expect(taskMarkdown(source)).toContain(source.output);
     exported.dependencyTaskIds.push('new-id');
     expect(source.dependencyTaskIds).toEqual(['previous-step']);
+  });
+
+  it('keeps the requested employee visible before assignment', () => {
+    const source = task({ requestedAgentId: 'sunwoo' });
+    expect(taskExportRecord(source)).toMatchObject({ requestedAgentId: 'sunwoo', requestedAgentName: '선우', assignedAgentId: null });
+    expect(taskMarkdown(source)).toContain('지정 직원: 선우');
+  });
+
+  it('exports each attempt in order without extra runtime fields', () => {
+    const first = { type: 'failed' as const, reason: '응답 없음', at: 1700, secret: 'private' };
+    const source = task({ requestedAgentId: 'sunwoo', history: [first, { type: 'retried', at: 1800, agentId: 'sunwoo' }] });
+    const exported = taskExportRecord(source);
+    expect(exported.requestedAgentTitle).toBe('업무 비서');
+    expect(exported.history?.map(entry => entry.type)).toEqual(['failed', 'retried']);
+    expect(JSON.stringify(exported)).not.toContain('private');
+    expect(taskMarkdown(source)).toMatch(/응답 없음[\s\S]*재시도 접수 · 선우/);
   });
 
   it('handles invalid timestamps without crashing a download', () => {

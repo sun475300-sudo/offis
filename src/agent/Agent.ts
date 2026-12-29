@@ -103,6 +103,8 @@ export class Agent {
     this.currentTask = task;
     this.progress = 0;
     this.path = [];
+    // A new direct request can arrive while the sprite is still heading home.
+    this.moveTarget = null;
 
     // Compute path to task target
     const obstacles = this.getOccupiedCells();
@@ -117,6 +119,9 @@ export class Agent {
       if (fallback.found) {
         this.path = fallback.path.slice(1);
         this.setState(AgentState.Moving);
+      } else if (task.managedExecution && task.requestedAgentId === this.id) {
+        // The selected employee can answer in place even when the office route is blocked.
+        this.onArrived();
       } else {
         // Fix: emit failure event and release task so agent can be reassigned
         console.warn(`[Agent ${this.name}] Path to task "${task.description}" not found ? releasing task`);

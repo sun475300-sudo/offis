@@ -19,6 +19,7 @@ const args = process.platform === 'linux' ? ['--no-sandbox', '--enable-unsafe-sw
 async function open() {
   const app = await _electron.launch({ executablePath, args });
   const page = await app.firstWindow();
+  await page.click('#open-dashboard');
   await page.waitForSelector('#task-request-text');
   assert.equal(page.url(), 'http://127.0.0.1:43180/');
   return { app, page };

@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Offis | 2D Pixel Multi-Agent Office System</title>
+  <link rel="icon" href="data:,">
+  <title>Offis · 팀 오피스</title>
   <meta name="description" content="A premium 2D pixel-art multi-agent office simulation for real-time collaboration, code review, and automated testing dashboard.">
   <meta property="og:title" content="Offis | 2D Pixel Multi-Agent Office System">
   <meta property="og:description" content="Automated multi-agent workforce with real-time CLI control and code review integration.">
@@ -11,13 +12,71 @@
   <link rel="stylesheet" href="./src/ui/styles.css">
 </head>
 <body>
-  <div id="app">
+  <div id="storage-warning" role="alert"></div>
+  <div id="team-office">
+    <aside class="team-rail">
+      <div class="team-brand">
+        <svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true">
+          <path fill="#ff7356" d="M3 22C3 10 9 4 18 4s15 6 15 18v7q0 4-4 2l-5-3-6 4-6-4-5 3q-4 2-4-2Z"/>
+          <circle cx="13" cy="17" r="2.2" fill="#261b1a"/>
+          <path fill="none" stroke="#261b1a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m24 15-3 2 3 2"/>
+        </svg>
+        Offis
+      </div>
+      <button id="open-project-chat" type="button" aria-controls="team-chat">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M3 15.5V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-7l-5 3v-3.6a3 3 0 0 1-2-1.9Z"/><path d="M8 10.5h.2m3.7 0h.2m3.7 0h.2" stroke-width="2.6"/>
+        </svg>
+        전체 채팅 <small id="project-summary">함께 만들기</small>
+      </button>
+      <button class="team-directory-trigger" aria-haspopup="dialog">전체 에이전트 <span>42</span><b aria-hidden="true">＋</b></button>
+      <h2>최근 대화</h2>
+      <nav id="team-list" aria-label="직원별 대화"></nav>
+      <button id="open-dashboard">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1"/><rect x="12" y="2" width="6" height="6" rx="1"/><rect x="2" y="12" width="6" height="6" rx="1"/><rect x="12" y="12" width="6" height="6" rx="1"/></svg>
+        업무 대시보드
+      </button>
+    </aside>
+    <main class="team-main">
+      <header class="team-bar">
+        <h1 id="team-heading">팀 오피스</h1>
+        <div class="team-switch">
+          <button id="show-chat" aria-pressed="false">채팅</button>
+          <button id="show-office" aria-pressed="true">오피스</button>
+        </div>
+      </header>
+      <div id="office-scene"></div>
+      <section id="team-chat" hidden>
+        <div id="team-feed">
+          <div id="team-intro"></div>
+          <div id="team-history" aria-label="업무 내역" role="region"></div>
+        </div>
+        <form id="team-form">
+          <div id="project-revision" hidden><span></span><button type="button" id="new-project">새 요청</button></div>
+          <div class="team-tools">
+            <button type="button" id="team-example">업무 예시</button>
+            <button type="button" class="team-directory-trigger" aria-haspopup="dialog">직원 변경</button>
+            <button type="button" id="team-together">전체 채팅</button>
+            <span id="team-mode"></span>
+          </div>
+          <div class="team-input">
+            <textarea id="team-request" aria-label="맡길 업무" aria-describedby="team-mode team-message" rows="2" maxlength="12000" required></textarea>
+            <button id="team-send" aria-label="업무 보내기">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+            </button>
+          </div>
+          <p id="team-message" role="status"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+  <div id="app" inert>
     <!-- ══════════ HEADER ══════════ -->
     <header class="header">
       <div class="logo">
         <span class="logo-icon">🏢</span>
         <span class="logo-text">PIXEL OFFICE</span>
-        <span class="logo-badge">MAS Dashboard</span>
+        <button class="workspace-button" id="back-office">팀 오피스</button>
         <span class="execution-mode-badge" id="execution-mode-badge" data-mode="demo">시뮬레이션</span>
       </div>
       <div class="header-stats">
@@ -92,6 +151,7 @@
             <div class="chat-empty">@all 또는 @이름으로 직원을 부르면 여기서 함께 대화합니다. 업무 배정과 실행 알림도 표시됩니다.</div>
           </div>
           <div class="chat-tools" id="chat-tools">
+            <button type="button" class="chat-chip chat-chip-action" id="chat-project">전체 채팅에서 만들기</button>
             <button type="button" class="chat-chip" data-mention="@all">@all</button>
             <button type="button" class="chat-chip" data-mention="@기획">@기획</button>
             <button type="button" class="chat-chip" data-mention="@디자인">@디자인</button>
@@ -144,6 +204,11 @@
           <div class="tab-scroll">
             <section class="right-section workspace-compose" aria-labelledby="task-form-title">
               <h2 class="right-section-title" id="task-form-title">직원에게 업무 맡기기</h2>
+              <button type="button" id="agent-picker" class="agent-picker" aria-haspopup="dialog" aria-controls="agent-directory">
+                <span class="picker-portraits"></span>
+                <span class="picker-current">팀 자동 배정</span>
+                <span class="picker-action">에이전트 선택</span>
+              </button>
               <div class="workspace-connection">
                 <label for="execution-mode">실행 모드</label>
                 <select id="execution-mode" class="workspace-select">
@@ -165,6 +230,7 @@
                 <label for="task-request-text">어떤 결과가 필요한가요?</label>
                 <textarea class="task-textarea" id="task-request-text" maxlength="12000" required placeholder="예: 드론축구 영상 라벨링 프로그램의 기능 명세와 검토 체크리스트를 작성해줘." aria-describedby="execution-mode-notice task-request-message"></textarea>
                 <div class="task-examples">
+                  <button type="button" id="agent-example" data-task-example hidden></button>
                   <button type="button" data-task-example="드론축구 영상 라벨링 프로그램의 기능 명세와 검토 체크리스트를 작성해줘.">기능 명세 예시</button>
                   <button type="button" data-task-example="회의록을 정리할 수 있는 업무 보고서 목차와 작성 지침을 만들어줘.">보고서 예시</button>
                 </div>
@@ -397,6 +463,30 @@
       </div>
     </div>
   </div>
+
+  <dialog id="agent-directory" class="agent-directory" aria-labelledby="directory-title" aria-describedby="directory-help">
+    <div class="directory-header">
+      <div>
+        <h2 id="directory-title">에이전트 선택 <span id="directory-count" role="status"></span></h2>
+        <p id="directory-help">한 명을 선택한 뒤 업무를 입력하세요.</p>
+      </div>
+      <button id="directory-close" aria-label="닫기" autofocus>×</button>
+    </div>
+    <div class="directory-tools">
+      <div id="directory-filters" role="group" aria-label="역할 필터"></div>
+      <label class="directory-search">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/>
+        </svg>
+        <input type="search" id="agent-search" aria-label="이름, 역할, 업무 검색" placeholder="이름, 역할, 업무 검색">
+      </label>
+    </div>
+    <div id="directory-grid"></div>
+    <div class="directory-footer">
+      <span id="directory-current"></span>
+      <button id="directory-auto">팀 자동 배정</button>
+    </div>
+  </dialog>
 
   <script type="module" src="./src/main.ts"></script>
   <script>

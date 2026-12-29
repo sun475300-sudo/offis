@@ -2171,3 +2171,175 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 /* The sidebar panels have ids, not classes, so the older .minimized rules never match them. */
 .sidebar-left .sidebar-section.minimized { flex: 0 0 auto !important; }
 .sidebar-left .sidebar-section.minimized > :not(.section-header) { display: none; }
+
+/* Agent directory */
+.agent-picker, .agent-directory button {
+  display: flex;
+  align-items: center;
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.agent-picker {
+  margin: 12px 12px 0;
+  width: calc(100% - 24px);
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid #33546a;
+  border-radius: 8px;
+  background: #17283a;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  color: #edf6ff;
+}
+.agent-picker:hover { border-color: var(--accent-cyan); }
+.picker-portraits { display: flex; }
+.picker-portraits .office-avatar {
+  width: 33px;
+  height: 33px;
+  border: 2px solid #17283a;
+}
+.picker-portraits .office-avatar + .office-avatar { margin-left: -12px; }
+.picker-action { margin-left: auto; color: #60e1f2; white-space: nowrap; }
+.picker-action::after { content: ' ›'; }
+
+.agent-directory {
+  --directory-accent: #a44122;
+  --directory-muted: #655d58;
+  --directory-line: #e6dfda;
+  --directory-pad: clamp(15px, 2.8vw, 27px);
+  color: #211e1c;
+  background: #fbf9f7;
+  width: min(990px, 96vw);
+  height: min(770px, 92dvh);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  border: none;
+  border-radius: 19px;
+  box-shadow: 0 22px 90px #23110945;
+  overflow: hidden;
+  font: 13px/1.5 var(--font-sans);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.agent-directory[open] { display: flex; flex-direction: column; }
+.agent-directory::backdrop { background: #23181480; backdrop-filter: blur(5px); }
+.directory-header, .directory-tools, .directory-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px var(--directory-pad) 0;
+  gap: 12px;
+}
+.directory-header h2 { font-size: 22px; letter-spacing: -.6px; }
+#directory-count { font-size: 14px; color: var(--directory-accent); vertical-align: middle; margin-left: 5px; }
+.directory-header p { margin-top: 3px; color: var(--directory-muted); }
+#directory-close { width: 40px; height: 40px; justify-content: center; border-radius: 50%; color: var(--directory-muted); font-size: 25px; }
+#directory-close:hover { background: #eee9e5; }
+.directory-tools { padding-block: 16px 12px; }
+#directory-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+#directory-filters button, #directory-auto, .directory-empty button {
+  padding: 7px 13px;
+  border-radius: 20px;
+  border: 1px solid var(--directory-line);
+  color: #534a44;
+  background: white;
+  font-weight: 600;
+}
+#directory-filters button:hover, #directory-auto:hover, .directory-empty button:hover {
+  color: var(--directory-accent);
+  background: #fff3eb;
+  border-color: #c98b73;
+}
+#directory-filters button[aria-pressed=true] { background: #171d25; color: white; border-color: transparent; }
+.directory-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--directory-muted);
+  background: white;
+  padding: 0 12px;
+  border: 1px solid #d4cbc5;
+  border-radius: 10px;
+  height: 40px;
+  position: absolute;
+  right: calc(var(--directory-pad) + 56px);
+  top: 27px;
+}
+.agent-directory button:focus-visible, .directory-search:focus-within {
+  outline: 2px solid var(--directory-accent);
+  outline-offset: 2px;
+}
+#agent-search { width: 215px; min-width: 0; background: none; border: none; outline: none; font: inherit; color: #211e1c; }
+#agent-search::placeholder { color: #746c65; }
+#directory-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 12px;
+  overflow-y: auto;
+  scroll-padding-block: 9px;
+  padding: 5px var(--directory-pad) 20px;
+  flex: 1;
+  scrollbar-color: #c8bcb1 transparent;
+}
+.agent-directory .directory-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  gap: 10px;
+  background: white;
+  border: 1px solid var(--directory-line);
+  border-radius: 14px;
+  padding: 16px;
+  text-align: left;
+  transition: border-color .15s, box-shadow .15s;
+}
+.directory-card[aria-pressed=true] { border-color: #c47450; background: #fff6ee; }
+.directory-card:hover, .directory-card:focus-visible {
+  border-color: #c47450;
+  box-shadow: 0 4px 14px #5c2e1314;
+}
+.directory-card .office-avatar { width: 48px; height: 48px; }
+.directory-name { display: block; font-size: 15px; font-weight: 700; letter-spacing: -.35px; margin-bottom: 2px; }
+.directory-title { color: var(--directory-muted); font-size: 12px; }
+.directory-marker { font-size: 18px; color: #786e66; }
+.directory-card:is(:hover, :focus-visible, [aria-pressed=true]) .directory-marker { color: var(--directory-accent); }
+.directory-description { grid-column: 1 / -1; color: #564e47; line-height: 1.6; align-self: start; }
+.directory-empty {
+  grid-column: 1 / -1;
+  padding: 40px 8px;
+  text-align: center;
+  color: var(--directory-muted);
+}
+.directory-empty button { margin: 14px auto 0; }
+.directory-footer { border-top: 1px solid var(--directory-line); padding-block: 13px; background: white; color: var(--directory-muted); }
+#directory-auto { border-radius: 9px; color: var(--directory-accent); white-space: nowrap; }
+@media (max-width: 910px) {
+  #directory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #directory-filters button { padding-inline: 10px; }
+}
+@media (max-width: 650px) {
+  .agent-directory { width: 100%; height: 100dvh; border-radius: 0; }
+  .directory-header { padding-top: 12px; }
+  .directory-header h2 { font-size: 20px; }
+  .directory-tools { padding-block: 12px 6px; flex-direction: column-reverse; }
+  .directory-search { position: static; width: 100%; }
+  #agent-search { flex: 1; font-size: 16px; }
+  #directory-grid { grid-template-columns: 1fr; gap: 9px; }
+  #directory-filters { gap: 5px; width: 100%; }
+  #directory-filters button { padding: 7px 10px; font-size: 12px; }
+  .agent-directory .directory-card { padding: 14px; gap: 8px 12px; }
+}
+@media (max-height: 450px) {
+  .agent-directory { overflow-y: auto; }
+  #directory-grid { flex: none; overflow-y: visible; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-directory .directory-card { transition: none; }
+}

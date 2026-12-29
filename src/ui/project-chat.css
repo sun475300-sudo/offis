@@ -1,0 +1,88 @@
+/* Keep team projects separate from one-to-one chats in the same feed. */
+#team-intro .project-intro { text-align: center; }
+#team-intro .project-faces { display: flex; justify-content: center; align-items: center; margin: 12px auto 19px; }
+#team-intro .project-faces .office-avatar {
+  width: 56px;
+  height: 56px;
+  border: 3px solid #fffdfc;
+  box-shadow: 0 4px 12px #6f46241a;
+}
+#team-intro .project-faces .office-avatar:nth-child(2) { width: 76px; height: 76px; margin: 0 -10px; z-index: 1; }
+#team-intro .project-intro h2 { font-size: 22px; letter-spacing: -.7px; }
+#team-intro .project-intro p { max-width: 398px; line-height: 1.85; font-size: 14px; text-wrap: pretty; }
+.project-mode { display: inline-block; color: #80472f; font-size: 12px; }
+.project-faces ~ .project-mode { margin-top: 14px; padding: 7px 14px; border-radius: 16px; background: #fff2e8; }
+.project-thread { overflow-wrap: anywhere; }
+.project-thread + .project-thread { margin-top: 32px; }
+.project-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #73665d;
+  text-align: center;
+}
+.project-heading::before, .project-heading::after { content: ''; height: 1px; flex: 1; background: var(--seam); }
+.project-source { margin-top: 12px; font-size: 12px; text-align: right; color: #695e54; }
+.project-source + .team-question { margin-top: 6px; }
+.project-assignment { color: #675d55; font-size: 13px; }
+.project-step { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; padding-top: 16px; position: relative; }
+.project-step + .project-step::before {
+  content: '';
+  position: absolute;
+  left: 17px;
+  bottom: calc(100% - 12px);
+  height: 10px;
+  border-inline-start: 2px dotted #e0d3c7;
+}
+.project-speaker { display: flex; align-items: baseline; gap: 3px 8px; flex-wrap: wrap; font-size: 14px; line-height: 1.5; }
+.project-role, .project-state { font-size: 12px; font-weight: 500; color: #6b625d; }
+.project-state { margin-left: auto; }
+.project-step[data-status=completed] .project-state { color: #276b57; }
+.project-step[data-status=failed] .project-state, .project-error, .project-warning { color: #a13523; }
+.project-step:is([data-status=in_progress], [data-status=assigned]) .project-state {
+  font-weight: 650;
+  color: #994224;
+  background: #ffefe2;
+  padding: 2px 8px;
+  border-radius: 12px;
+}
+.project-content > .task-history { margin: 4px 0 0; }
+.project-content summary { cursor: pointer; width: fit-content; color: #63564d; padding: 4px 0; font-size: 13px; }
+.project-content summary:hover { color: #a44122; }
+.project-handoff { color: #776657; font-size: 12px; }
+.project-result, .project-contribution[open] > .project-output {
+  margin-top: 6px;
+  border-radius: 3px 16px 16px;
+  background: #f7f5f3;
+  padding: 13px 16px;
+}
+.project-result { padding: 18px; background: #fff8f2; border: 1px solid #efdfd1; }
+.project-result h4 { color: #904326; font-size: 15px; margin-bottom: 10px; }
+.project-result iframe { display: block; width: 100%; height: clamp(240px, 45dvh, 420px); border: 1px solid #efdfd1; border-radius: 10px; margin-top: 10px; background: white; }
+.project-error, .project-warning { font-size: 13px; }
+.project-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#team-office #team-history .project-actions button { padding: 8px 14px; min-height: 36px; font-size: 13px; font-weight: 500; }
+#team-office #team-history .project-actions button:is([data-project-action=revise], [data-project-action=retry]) { background: #171d25; color: white; border-color: #171d25; }
+#team-office #team-history .project-actions button:is([data-project-action=revise], [data-project-action=retry]):hover { background: #423b37; }
+@media (max-width: 540px) {
+  .project-step { grid-template-columns: 30px minmax(0, 1fr); gap: 8px; }
+  .project-step .office-avatar { width: 30px; height: 30px; }
+  .project-step + .project-step::before { left: 14px; }
+  .project-speaker { gap: 3px 6px; }
+  .project-state { font-size: 11px; }
+  .project-result { margin-left: -38px; padding: 14px; margin-top: 14px; }
+  .project-heading { gap: 6px; font-size: 11px; }
+  .project-mode { word-break: keep-all; }
+}
+
+.project-starters { margin: 24px auto 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#team-office #team-intro .project-starters button { padding: 10px 14px; border: 1px solid #e0d9d2; border-radius: 12px; background: #fff; font-weight: 600; color: #443932; }
+#team-office #team-intro .project-starters button:hover { border-color: #c78567; background: #fff8f3; }
+@media (max-width: 540px) {
+  #team-office #team-intro .project-starters button { padding: 9px; font-size: 12px; }
+}
+
+#team-office #team-history .project-jump { padding: 4px 6px; border: 0; color: #7d4129; text-decoration: underline; text-underline-offset: 3px; margin-right: auto; }
+.project-room .project-heading { scroll-margin-top: 12px; }

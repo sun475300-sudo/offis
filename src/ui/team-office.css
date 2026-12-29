@@ -1,0 +1,165 @@
+#app[inert] { visibility: hidden; }
+#team-office [hidden], #directory-auto[hidden] { display: none; }
+#team-office {
+  --ink: #161b21;
+  --muted: #686460;
+  --seam: #eae7e5;
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  padding: clamp(10px, 1.5vw, 22px) clamp(10px, 1.2vw, 18px);
+  background: linear-gradient(140deg, #242221, #564448 55%, #674b39);
+  color: var(--ink);
+  font: 13px/1.55 var(--font-sans);
+}
+#team-office:not([hidden]) { display: grid; grid-template-columns: clamp(220px, 19.5vw, 280px) minmax(0, 1fr); }
+#team-office button:not(.office-seat) {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  border: none;
+  background: transparent;
+}
+#team-office :focus-visible { outline: 2px solid #be5635; outline-offset: -2px; }
+.team-rail, .team-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: #fffdfc;
+  border-radius: 0 14px 14px 0;
+}
+.team-rail {
+  padding: 0 10px 12px;
+  background: #f7f6f5;
+  border-radius: 14px 0 0 14px;
+  border-right: 1px solid var(--seam);
+}
+.team-brand, .team-bar, .team-switch, #open-dashboard, .team-directory-trigger, #team-list button, .team-tools {
+  display: flex;
+  align-items: center;
+}
+.team-brand {
+  gap: 7px;
+  height: 66px;
+  flex-shrink: 0;
+  padding: 0 9px;
+  font: 800 24px system-ui, sans-serif;
+  letter-spacing: -1px;
+}
+#team-office .team-rail .team-directory-trigger {
+  padding: 9px 12px;
+  border: 1px solid #e7e2de;
+  border-radius: 10px;
+  gap: 6px;
+  font-weight: 600;
+  background: white;
+  white-space: nowrap;
+}
+.team-directory-trigger b { margin-left: auto; color: #776e68; font-size: 16px; }
+.team-directory-trigger span { color: #bf5133; font-size: 12px; }
+.team-rail h2 { margin: 20px 10px 7px; font-size: 12px; color: var(--muted); font-weight: 500; }
+#team-list { overflow-y: auto; min-height: 0; flex: 1; }
+#team-office #team-list button {
+  width: 100%;
+  text-align: left;
+  gap: 9px;
+  padding: 9px;
+  border-radius: 9px;
+  margin-bottom: 3px;
+  font-size: 12px;
+}
+#team-list button strong, #team-list button small { display: block; }
+#team-list button strong { font-weight: 600; word-break: keep-all; }
+#team-list button small { font-size: 11px; color: #635e59; }
+#team-list button > small { margin-left: auto; white-space: nowrap; color: #67625e; font-size: 10px; }
+#team-office #team-list button:hover, #team-office #open-dashboard:hover { background: #eeeceb; }
+#team-office #team-list button[aria-current=true] { background: white; box-shadow: 0 3px 12px #31271d09; }
+#team-office #open-dashboard { padding: 10px; gap: 9px; border-radius: 8px; font-size: 12px; color: #625e5c; }
+.team-bar { justify-content: space-between; min-height: 64px; padding: 0 22px; border-bottom: 1px solid var(--seam); }
+.team-bar h1 { font-size: 15px; letter-spacing: -.3px; }
+.team-switch { border-radius: 30px; padding: 3px; background: #f3f2f1; }
+#team-office .team-switch button { border-radius: 24px; padding: 7px 19px; font-weight: 500; }
+#team-office .team-switch button[aria-pressed=true], #team-office #team-send { background: #101820; color: white; }
+#office-scene, #team-feed { flex: 1; }
+#team-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#team-feed { overflow-y: auto; }
+#team-form, #team-intro, #team-history { width: min(720px, 92%); margin-inline: auto; }
+#team-intro { padding: 32px 0 18px; text-align: center; color: #605953; }
+#team-intro .office-avatar { width: 72px; height: 72px; }
+#team-intro h2 { color: var(--ink); margin-bottom: 8px; }
+#team-intro p { margin: 6px auto; max-width: 470px; word-break: keep-all; }
+#team-intro strong { color: #a64526; font-weight: 600; }
+#team-intro details { margin-top: 9px; font-size: 12px; }
+#team-intro summary { cursor: pointer; }
+#team-history { padding-bottom: 16px; font-size: 14px; line-height: 1.7; }
+#team-history p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.team-question { background: #f5eee7; margin: 18px 0 12px auto; padding: 12px 16px; width: fit-content; max-width: 85%; border-radius: 15px 15px 3px 15px; }
+#team-history article strong { display: block; margin-bottom: 7px; font-size: 12px; color: #5c656a; }
+#team-history article[data-status=failed] { color: #ae3623; }
+#team-history article[data-status=completed] strong { color: #26725b; }
+#team-office .team-tools button, #team-office #team-history button {
+  font-size: 12px;
+  padding: 6px 11px;
+  border: 1px solid #e2dfdb;
+  border-radius: 20px;
+}
+#team-office .team-tools button:hover, #team-office #team-history button:hover { background: #f6efea; }
+.team-tools { gap: 6px; margin: 10px 0; }
+#team-mode { color: #7c6353; font-size: 11px; margin-left: auto; }
+.team-input { display: flex; align-items: flex-end; gap: 8px; padding: 13px; border: 1px solid #ddd9d6; border-radius: 18px; box-shadow: 0 4px 20px #4331220c; background: white; }
+.team-input:focus-within { border-color: #b49c89; }
+#team-office #team-request { padding: 3px; border: none; resize: vertical; font: 14px/1.6 var(--font-sans); min-height: 46px; max-height: 22dvh; flex: 1; outline: 0; min-width: 0; }
+#team-send { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; }
+#team-message { min-height: 29px; padding: 5px; color: #766459; font-size: 12px; }
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #team-office:not([hidden]) { padding: 0; grid-template-columns: minmax(0,1fr); grid-template-rows: auto 1fr; height: 100dvh; }
+  .team-rail, .team-main { border-radius: 0; }
+  .team-main { grid-row: 1; }
+  .team-bar { min-height: 54px; padding: 0 13px; }
+  .team-brand { display: none; }
+  #office-scene { aspect-ratio: 3/2; flex: none; }
+  .team-rail { padding: 9px; }
+  .team-rail h2 { margin-block: 8px; }
+  #team-office #team-list button { padding: 6px 10px; }
+  #team-office.chatting .team-rail { display: none; }
+  #team-office.chatting .team-main { grid-row: 1 / -1; }
+  #team-office .team-switch button { padding: 6px 12px; }
+  #team-office .team-tools button { padding: 6px 8px; }
+  #team-mode { font-size: 10px; }
+  #team-office #team-request { font-size: 16px; }
+}
+@media (max-width: 760px) and (max-aspect-ratio: 6/5) {
+  #office-scene { max-height: 48dvh; }
+}
+@media (max-height: 530px) and (max-width: 760px) {
+  #team-office:not([hidden]) { grid-template-columns: 185px minmax(0,1fr); grid-template-rows: 1fr; }
+  .team-main { grid-column: 2; }
+  #team-office.chatting .team-main { grid-column: 1 / -1; }
+  #office-scene { flex: 1; aspect-ratio: auto; }
+  #team-list button .office-avatar { width: 26px; height: 26px; }
+}
+
+.task-history { margin: 8px 0; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.task-history summary { cursor: pointer; width: fit-content; padding: 4px 0; font-weight: 600; }
+.task-history ol { list-style: none; padding: 4px 0 4px 12px; border-left: 2px solid #ba8776; }
+#team-history .task-history { color: #675d55; }
+#storage-warning:not(:empty) { position: fixed; inset: 0 0 auto; z-index: 100; background: #892815; color: white; padding: 5px; text-align: center; }
+
+#team-office #open-project-chat {
+  display: flex; align-items: center; gap: 8px; text-align: left;
+  border-radius: 10px; margin-bottom: 8px; padding: 11px 12px;
+  background: #ffebe2; color: #7a351e; font-weight: 700;
+}
+#team-office #open-project-chat:hover, #team-office #open-project-chat[aria-current=true] { background: #ffddcb; }
+#project-summary { margin-left: auto; font-size: 11px; font-weight: 500; }
+#project-revision { display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: #fff1e9; color: #803e28; border-radius: 10px; }
+#project-revision span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#team-office #project-revision button { flex: none; margin-left: auto; text-decoration: underline; }
+#team-office #team-together { color: #903f27; background-color: #fff0e9; }
+.team-tools { flex-wrap: wrap; }
+#team-message { overflow-wrap: anywhere; }
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #team-office #open-project-chat { margin-bottom: 6px; padding-block: 10px; }
+  #team-office .team-tools button { padding-inline: 7px; font-size: 11px; }
+}

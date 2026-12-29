@@ -1,3 +1,4 @@
+import { getProfile } from '../agent/Directory';
 import { AgentRole } from '../types';
 
 export interface ChatMember {
@@ -205,6 +206,7 @@ export class GroupChat {
     const colleagues = this.room.filter(other => other !== member).map(other => `@${other.name}(${ROLE_LABELS[other.role]})`);
     return [
       `당신은 단체 대화방의 ${ROLE_LABELS[member.role]} 담당 ${member.name}입니다. 사용자의 마지막 요청에 담당 역할의 관점으로 답하세요.`,
+      getProfile(member.id)?.brief ?? '',
       '메신저 답장처럼 짧게 쓰고, 앞에서 나온 말을 반복하지 마세요. 이름 머리말은 붙이지 마세요.',
       `동료의 의견이 꼭 필요할 때만 @이름으로 부르세요. 부르면 그 동료가 이어서 답합니다. 동료: ${colleagues.join(', ')}`,
       '단순히 동료를 언급할 때는 @를 쓰지 마세요.',
@@ -212,6 +214,7 @@ export class GroupChat {
   }
 
   private demoReply(member: ChatMember, first: boolean): string {
+    if (member.id === 'sunwoo') return '[체험] 업무 비서 선우입니다. 오늘 할 일을 마감이 가까운 일, 다른 사람의 답이 필요한 일, 나중에 해도 되는 일로 나눠 보세요.';
     const reviewer = this.room.find(other => other.role === AgentRole.QA);
     const base = `[체험] ${ROLE_LABELS[member.role]} 담당 ${member.name}입니다. 고정된 예시 답변이며 실제 AI가 아닙니다.`;
     return first && reviewer && reviewer !== member ? `${base} @${reviewer.name} 확인 부탁해요.` : base;

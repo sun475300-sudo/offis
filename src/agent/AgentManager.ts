@@ -80,8 +80,13 @@ export class AgentManager {
     );
   }
 
-  /** Find first available idle agent for a given role */
+  /** A named assignment waits for that employee, even when a colleague is free. */
   findBestAgentForTask(task: TaskInfo): Agent | null {
+    if (task.requestedAgentId !== undefined) {
+      const agent = this.getAgent(task.requestedAgentId);
+      // A return animation with no work attached must not delay a new request.
+      return agent?.role === task.requiredRole && !agent.getSnapshot().currentTask ? agent : null;
+    }
     const candidates = this.findIdleAgentsByRole(task.requiredRole);
     if (candidates.length === 0) return null;
 

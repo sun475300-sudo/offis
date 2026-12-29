@@ -91,6 +91,25 @@ export enum TaskStatus {
   Failed = 'failed',
 }
 
+export const TASK_LIFECYCLE_TYPES = [
+  'registered', 'assigned', 'started', 'completed', 'failed', 'cancelled', 'interrupted', 'retried',
+] as const;
+
+export interface TaskLifecycleEvent {
+  type: typeof TASK_LIFECYCLE_TYPES[number];
+  at: number;
+  agentId?: string;
+  reason?: string;
+}
+
+export interface ProjectStep {
+  /** ID of the lead's planning task. Each revision is its own project. */
+  id: string;
+  phase: 'plan' | 'work' | 'review' | 'final';
+  sourceId?: string;
+  demoContext?: string;
+}
+
 export interface TaskInfo {
   id: string;
   description: string;
@@ -99,6 +118,10 @@ export interface TaskInfo {
   priority: TaskPriority;
   status: TaskStatus;
   assignedAgentId: string | null;
+  /** Explicit selection survives queuing and retries, even before an agent is assigned. */
+  requestedAgentId?: string;
+  project?: ProjectStep;
+  history?: TaskLifecycleEvent[];
   estimatedDuration: number; // seconds
   progress: number;          // 0..1
   parentTaskId: string | null;

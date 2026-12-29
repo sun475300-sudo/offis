@@ -1,13 +1,19 @@
 import { AgentState, EventType, GameEvent, IEventBus, ITilemap, TaskInfo, TaskStatus } from '../types';
 import { AgentManager } from '../agent/AgentManager';
+import { getProfile } from '../agent/Directory';
 import { LLMService, LLMServiceConfig } from '../services/LLMService';
 import { ManagedTaskOptions, TaskService } from '../services/TaskService';
 import { GitHubService } from '../services/GitHubService';
 import { DebateManager } from '../debate/DebateManager';
 import { awaitWithAbort, buildTaskPrompts } from '../services/TaskExecution';
+import { assignProject, projectPrompts, startProject } from '../services/ProjectExecution';
 import { profiler } from '../services/PerformanceProfiler';
 
+// Match the local gateway's concurrent request limit. One planned step can run alongside direct work.
+const MAX_CONCURRENT_REQUESTS = 3;
+
 interface ExecutionRun {
+  task: TaskInfo;
   controller: AbortController;
   timeout: ReturnType<typeof setTimeout>;
 }
@@ -19,6 +25,7 @@ export class Orchestrator {
   private dispatchInterval: ReturnType<typeof setInterval> | null = null;
   private activeRuns = new Map<string, ExecutionRun>();
   private planningControllers = new Set<AbortController>();
+  private waitingRequests = new Set<() => void>();
   private dispatching = false;
   private destroyed = false;
 
@@ -37,25 +44,86 @@ export class Orchestrator {
   }
 
   /** Resolves when planning and queue registration finish; generated outputs arrive as events. */
-  async processCommand(userPrompt: string): Promise<void> {
+  async processCommand(userPrompt: string, requestedAgentId?: string): Promise<void> {
     if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
     if (!userPrompt.trim()) throw new Error('직원에게 맡길 업무를 입력하세요.');
+    const profile = requestedAgentId === undefined ? undefined : getProfile(requestedAgentId);
+    if (requestedAgentId !== undefined && (!profile || this.agentManager.getAgent(requestedAgentId)?.role !== profile.role)) {
+      throw new Error('선택한 직원을 찾을 수 없습니다. 직원을 다시 선택하세요.');
+    }
+    this.eventBus.emit(EventType.CommandReceived, { prompt: userPrompt });
+    // A direct request needs just one generation. Keep the full request separate from its card title.
+    const response = profile ? {
+      tasks: [{ agent: profile.role, task: userPrompt.trim().replace(/\s+/g, ' ').replace(/^(.{96}).+$/u, '$1…') }],
+      reasoning: `${profile.name}에게 직접 맡긴 업무입니다.`,
+    } : await this.planTasks(userPrompt);
+    if (this.destroyed) throw new Error('업무 계획 생성이 취소되었습니다.');
+    const tasks = this.taskService.createTasksFromDecomposition(response.tasks, null, {
+      ...this.executionOptions(userPrompt), requestedAgentId,
+    });
+    this.eventBus.emit(EventType.TasksParsed, { tasks, reasoning: response.reasoning });
+    this.dispatchPendingTasks();
+  }
+
+  /** Register the user's goal synchronously; the planner is a normal cancellable, persisted assignment. */
+  processProject(goal: string, sourceId?: string): string {
+    if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
+    const request = goal.trim();
+    if (!request || request.length > 12000) throw new Error('팀에 맡길 목표를 1~12,000자로 입력하세요.');
+    const lead = startProject(this.taskService, this.executionOptions(request), sourceId);
+    this.eventBus.emit(EventType.CommandReceived, { prompt: request });
+    this.dispatchPendingTasks();
+    return lead.id;
+  }
+
+  cancelProject(projectId: string): void {
+    for (const task of this.taskService.getAllTasks()) {
+      if (task.project?.id === projectId) this.cancelTask(task.id);
+    }
+  }
+
+  retryProject(projectId: string): void {
+    if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
+    const group = this.taskService.getAllTasks().filter(t => t.project?.id === projectId);
+    const failed = group.filter(t => t.status === TaskStatus.Failed);
+    if (!failed.length) return;
+    if (group.some(t => t.executionMode !== this.llmService.getMode())) {
+      throw new Error('이전 작업과 같은 실행 모드에서만 이어갈 수 있습니다.');
+    }
+    if (group.some(t => ![TaskStatus.Completed, TaskStatus.Failed].includes(t.status))) {
+      throw new Error('다른 단계가 진행 중입니다. 끝난 뒤 다시 시도하세요.');
+    }
+    const plan = group.find(t => t.id === projectId && t.project?.phase === 'plan');
+    if (!plan || (group.length > 1 && (plan.status !== TaskStatus.Completed ||
+        !group.some(t => t.project?.phase === 'final'))) ||
+        (group.length === 1 && plan.status !== TaskStatus.Failed) ||
+        failed.some(t => t.dependencyTaskIds?.some(id => {
+          const dep = this.taskService.getTask(id);
+          return !dep || (dep.project?.id !== projectId && dep.status !== TaskStatus.Completed);
+        }))) {
+      throw new Error('필요한 팀 작업 기록이 일부 없습니다. 새 요청으로 시작하세요.');
+    }
+    // Reset the whole unfinished branch before dispatch so no step observes stale dependency failures.
+    for (const task of failed) this.taskService.resetForRetry(task.id, this.executionOptions(task.requestPrompt!));
+    this.dispatchPendingTasks();
+  }
+
+  private async planTasks(userPrompt: string) {
     const controller = new AbortController();
     this.planningControllers.add(controller);
-    const timer = setTimeout(() => controller.abort(new Error('업무 계획 생성 시간이 초과되었습니다.')), this.executionTimeoutMs);
-    this.eventBus.emit(EventType.CommandReceived, { prompt: userPrompt });
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await awaitWithAbort(
+      const wait = this.waitForSlot(controller.signal);
+      if (wait) await wait;
+      timer = setTimeout(() => controller.abort(new Error('업무 계획 생성 시간이 초과되었습니다.')), this.executionTimeoutMs);
+      return await awaitWithAbort(
         () => profiler.profileAsync(this.profileName('업무 계획'), () => this.llmService.decomposeTasks(userPrompt, controller.signal)),
         controller.signal,
       );
-      if (this.destroyed || controller.signal.aborted) throw new Error('업무 계획 생성이 취소되었습니다.');
-      const tasks = this.taskService.createTasksFromDecomposition(response.tasks, null, this.executionOptions(userPrompt));
-      this.eventBus.emit(EventType.TasksParsed, { tasks, reasoning: response.reasoning });
-      this.dispatchPendingTasks();
     } finally {
       clearTimeout(timer);
       this.planningControllers.delete(controller);
+      this.scheduleDispatch();
     }
   }
 
@@ -78,11 +146,34 @@ export class Orchestrator {
     if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
     const controller = new AbortController();
     this.planningControllers.add(controller);
+    const combined = AbortSignal.any([signal, controller.signal]);
     try {
-      return await this.llmService.complete(prompt, systemPrompt, AbortSignal.any([signal, controller.signal]));
+      const wait = this.waitForSlot(combined);
+      if (wait) await wait;
+      return await awaitWithAbort(() => this.llmService.complete(prompt, systemPrompt, combined), combined);
     } finally {
       this.planningControllers.delete(controller);
+      this.scheduleDispatch();
     }
+  }
+
+  /** Plans and chat share the same gateway slots as direct assignments. Controllers include waiters. */
+  private waitForSlot(signal: AbortSignal): Promise<void> | undefined {
+    signal.throwIfAborted();
+    if (this.activeRuns.size + this.planningControllers.size <= MAX_CONCURRENT_REQUESTS) return;
+    return new Promise<void>((resolve, reject) => {
+      const resume = () => {
+        this.waitingRequests.delete(resume);
+        signal.removeEventListener('abort', cancel);
+        resolve();
+      };
+      const cancel = () => {
+        this.waitingRequests.delete(resume);
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      this.waitingRequests.add(resume);
+    });
   }
 
   private profileName(step: string): string {
@@ -114,12 +205,31 @@ export class Orchestrator {
     }
   }
 
-  /** One managed generation at a time bounds cost and preserves the dependency handoff. */
+  private canStartGeneration(task: TaskInfo): boolean {
+    if (this.activeRuns.size + this.planningControllers.size >= MAX_CONCURRENT_REQUESTS) return false;
+    for (const run of this.activeRuns.values()) {
+      if (run.task === task) return false; // Cancellation may still be unwinding during an immediate retry.
+      if (task.requestedAgentId === undefined) {
+        if (run.task.requestedAgentId === undefined) return false;
+      } else if (run.task.assignedAgentId === task.requestedAgentId) return false;
+    }
+    return true;
+  }
+
+  /** Direct requests take the next available slot. Automatic plans still run one step at a time. */
   dispatchPendingTasks(): void {
     if (this.destroyed || this.dispatching) return;
     this.dispatching = true;
     try {
-      for (const task of this.taskService.getPendingTasks()) {
+      const running = this.activeRuns.size + this.planningControllers.size - this.waitingRequests.size;
+      let slots = MAX_CONCURRENT_REQUESTS - running;
+      for (const resume of this.waitingRequests) {
+        if (slots-- <= 0) break;
+        resume();
+      }
+      const pending = this.taskService.getPendingTasks();
+      pending.sort((a, b) => Number(!!b.requestedAgentId) - Number(!!a.requestedAgentId));
+      for (const task of pending) {
         if (task.managedExecution) {
           const dependencies = (task.dependencyTaskIds ?? []).map(id => this.taskService.getTask(id));
           const failed = dependencies.find(dep => !dep || dep.status === TaskStatus.Failed);
@@ -132,7 +242,11 @@ export class Orchestrator {
             continue;
           }
           if (dependencies.some(dep => dep!.status !== TaskStatus.Completed || !dep!.output?.trim())) continue;
-          if (this.activeRuns.size) continue;
+          if (!this.canStartGeneration(task)) continue;
+          if (task.requestedAgentId !== undefined && this.agentManager.getAgent(task.requestedAgentId)?.role !== task.requiredRole) {
+            this.failTask(task, '선택한 직원이 없습니다. 다른 직원을 선택해 새 업무로 제출하세요.');
+            continue;
+          }
           if (!this.agentManager.getAllAgents().some(agent => agent.role === task.requiredRole)) {
             this.failTask(task, `담당 역할(${task.requiredRole})의 직원이 없습니다.`);
             continue;
@@ -153,6 +267,7 @@ export class Orchestrator {
     if (this.activeRuns.has(task.id)) return;
     const controller = new AbortController();
     const run: ExecutionRun = {
+      task,
       controller,
       timeout: setTimeout(() => controller.abort(new Error('작업 응답 시간이 초과되었습니다. 다시 시도할 수 있습니다.')), this.executionTimeoutMs),
     };
@@ -165,9 +280,11 @@ export class Orchestrator {
   private async executeManagedTask(task: TaskInfo, run: ExecutionRun): Promise<void> {
     try {
       const dependencies = (task.dependencyTaskIds ?? []).map(id => this.taskService.getTask(id)!);
-      const { prompt, systemPrompt } = buildTaskPrompts(task, dependencies);
+      const { prompt, systemPrompt, demoReceipt } = task.project
+        ? projectPrompts(task, dependencies) : buildTaskPrompts(task, dependencies);
       const output = await awaitWithAbort(
-        () => profiler.profileAsync(this.profileName('단계별 생성'), () => this.llmService.complete(prompt, systemPrompt, run.controller.signal)),
+        () => profiler.profileAsync(this.profileName('단계별 생성'), () =>
+          demoReceipt !== undefined ? Promise.resolve(demoReceipt) : this.llmService.complete(prompt, systemPrompt, run.controller.signal)),
         run.controller.signal,
       );
       if (!this.canApplyResult(task, run)) return;
@@ -175,7 +292,8 @@ export class Orchestrator {
       const metadata = this.llmService.getPublicConfig();
       task.provider = metadata.provider;
       task.model = metadata.model;
-      if (!this.taskService.markCompleted(task.id, output)) return;
+      const result = task.project?.phase === 'plan' ? assignProject(this.taskService, task, output) : output;
+      if (!this.taskService.markCompleted(task.id, result)) return;
       const agent = task.assignedAgentId ? this.agentManager.getAgent(task.assignedAgentId) : undefined;
       agent?.finishExternalTask(task.id);
       this.eventBus.emit(EventType.TaskCompleted, { taskId: task.id, agentId: task.assignedAgentId, task });
@@ -197,8 +315,8 @@ export class Orchestrator {
       this.activeRuns.get(task.id) === run && task.status === TaskStatus.InProgress;
   }
 
-  private failTask(task: TaskInfo, reason: string): void {
-    if (!this.taskService.markFailed(task.id, reason)) return;
+  private failTask(task: TaskInfo, reason: string, type: 'failed' | 'cancelled' | 'interrupted' = 'failed'): void {
+    if (!this.taskService.markFailed(task.id, reason, type)) return;
     this.activeRuns.get(task.id)?.controller.abort(new Error(reason));
     if (task.assignedAgentId) this.agentManager.getAgent(task.assignedAgentId)?.releaseTask(task.id);
     this.eventBus.emit(EventType.TaskFailed, { taskId: task.id, agentId: task.assignedAgentId ?? 'system', reason, task });
@@ -207,13 +325,14 @@ export class Orchestrator {
 
   cancelTask(taskId: string): void {
     const task = this.taskService.getTask(taskId);
-    if (task) this.failTask(task, '사용자가 작업을 취소했습니다.');
+    if (task) this.failTask(task, '사용자가 작업을 취소했습니다.', 'cancelled');
   }
 
   retryTask(taskId: string): void {
     if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
     const task = this.taskService.getTask(taskId);
     if (!task || task.status !== TaskStatus.Failed) return;
+    if (task.project) return this.retryProject(task.project.id);
     if (task.managedExecution && task.executionMode !== this.llmService.getMode()) {
       throw new Error('실행 모드를 바꾼 업무는 재시도할 수 없습니다. 원래 모드로 돌아가거나 새 업무로 제출하세요.');
     }
@@ -267,6 +386,8 @@ export class Orchestrator {
     const agent = this.agentManager.getAgent(agentId);
     if (!agent || task.status !== TaskStatus.Pending) return;
     this.taskService.markAssigned(task.id, agentId);
+    // TaskUpdated listeners may have cancelled this assignment synchronously.
+    if (this.taskService.getTask(task.id)?.status !== TaskStatus.Assigned) return;
     agent.assignTask(task);
     if (this.taskService.getTask(task.id)?.status === TaskStatus.Assigned) {
       this.eventBus.emit(EventType.TaskAssigned, { taskId: task.id, agentId, taskDescription: task.description });
@@ -306,7 +427,7 @@ export class Orchestrator {
     this.stopDispatchLoop();
     for (const controller of this.planningControllers) controller.abort(new Error('앱 종료로 계획 생성이 취소되었습니다.'));
     for (const task of this.taskService.getAllTasks()) {
-      if (task.managedExecution) this.failTask(task, '앱 종료로 작업이 취소되었습니다.');
+      if (task.managedExecution) this.failTask(task, '앱 종료로 작업이 취소되었습니다.', 'interrupted');
     }
     this.eventBus.off(EventType.TaskCompleted, this.onTaskCompleted);
     this.eventBus.off(EventType.TaskFailed, this.onTaskFailed);
