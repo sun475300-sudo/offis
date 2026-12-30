@@ -150,6 +150,7 @@ export enum EventType {
   TaskCompleted = 'task:completed',
   TaskFailed = 'task:failed',
   TaskUpdated = 'task:updated',
+  TaskRecordsSynced = 'task:records-synced',
   TechnicalDebateTriggered = 'tasks:debateTriggered',
 
   // Agent events

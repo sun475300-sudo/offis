@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { INITIAL_AGENTS, REVIEW_AGENTS } from '../agent/AgentData';
 import { categories, directory, findProfiles, getProfile } from '../agent/Directory';
@@ -29,6 +30,20 @@ describe('agent directory', () => {
     expect(findProfiles('전체', 'Google Calendar')).toContain(getProfile('sunwoo'));
     expect(findProfiles('전체', '평일 아침 브리핑')).toEqual([getProfile('sunwoo')]);
     expect(getProfile('plants')?.reference.apps).toEqual([]);
+  });
+
+  it('matches the 42 cited roles including input, result, skills, apps and reminders', () => {
+    const comparison = readFileSync(new URL('../../docs/MYCLAW-ROLES.md', import.meta.url), 'utf8');
+    const rows = comparison.split(/\r?\n/).filter(line => line.startsWith('| ['))
+      .map(line => line.slice(2, -2).split(' | '));
+    expect(rows).toHaveLength(42);
+    for (const { title, input, deliverable, reference } of directory) {
+      const source = '[' + title + '](https://myclaw.ai/ko/agents/' + reference.slug + ')';
+      expect(rows.find(row => row[0] === source), title).toEqual([
+        source, input + ' → ' + deliverable, reference.skills.join(' · '),
+        reference.apps.join(' · ') || '—', reference.schedules.join('<br>') || '—',
+      ]);
+    }
   });
 
   it('combines role filters with Korean names, keywords and IDs', () => {

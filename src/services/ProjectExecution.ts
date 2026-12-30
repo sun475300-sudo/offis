@@ -22,11 +22,19 @@ function register(service: TaskService, options: ManagedTaskOptions, assignments
   });
 }
 
+// An explicit selection can refer to one direct result or one project final.
+// Unselected messages, plan fragments and automatic dashboard steps stay private.
+export function selectedSource(tasks: readonly TaskInfo[], sourceId?: string): TaskInfo | undefined {
+  if (!sourceId) return;
+  return tasks.find(t => t.project
+    ? t.project.id === sourceId && t.project.phase === 'final'
+    : t.id === sourceId && !!t.requestedAgentId && !!getProfile(t.requestedAgentId));
+}
+
 export function startProject(service: TaskService, options: ManagedTaskOptions, sourceId?: string) {
-  const source = sourceId ? service.getAllTasks().find(t =>
-    t.project?.id === sourceId && t.project.phase === 'final') : undefined;
-  if (sourceId && (!source || source.status !== TaskStatus.Completed || !source.output)) {
-    throw new Error('수정할 결과를 찾을 수 없습니다. 완료된 팀 작업을 선택하세요.');
+  const source = selectedSource(service.getAllTasks(), sourceId);
+  if (sourceId && (!source || source.status !== TaskStatus.Completed || !source.output?.trim())) {
+    throw new Error('이어갈 결과를 찾을 수 없습니다. 완료된 요청을 선택하세요.');
   }
   if (source && source.executionMode !== options.executionMode) {
     throw new Error('이전 결과와 같은 실행 모드에서 수정을 요청하세요.');
@@ -69,7 +77,7 @@ export function projectPrompts(task: TaskInfo, dependencies: TaskInfo[]) {
   const { phase, id, sourceId } = task.project!;
   const member = getProfile(task.requestedAgentId!);
   if (!member || member.role !== task.requiredRole) throw new Error('팀 담당자 정보를 확인할 수 없습니다.');
-  const source = dependencies.find(dep => dep.project?.phase === 'final' && dep.project.id === sourceId);
+  const source = selectedSource(dependencies, sourceId);
   const inputs = dependencies.filter(dep => dep !== source);
   if ((sourceId && !source) || inputs.some(dep => dep.project?.id !== id)
       || dependencies.some(dep => dep.executionMode !== task.executionMode || !dep.output?.trim())) {
@@ -85,7 +93,8 @@ export function projectPrompts(task: TaskInfo, dependencies: TaskInfo[]) {
   ].filter(Boolean).join('\n');
   const prompt = [
     '## 사용자 요청', goal,
-    ...(source ? ['## 수정할 기존 요청', source.requestPrompt, '## 기존 최종본', source.output,
+    ...(source ? ['## 수정할 기존 요청', source.requestPrompt, source.project ? '## 기존 최종본'
+      : '## 선택한 개인 업무 결과 · ' + getProfile(source.requestedAgentId!)!.name, source.output,
       '기존 결과를 바탕으로 새 요청에 맞게 변경하고 유지할 부분은 보존하세요.'] : []),
     '## 현재 담당 업무', task.description,
     ...inputs.map(dep => ['## ' + getProfile(dep.requestedAgentId!)?.name + ' · ' + dep.description, dep.output].join('\n')),

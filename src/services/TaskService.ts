@@ -11,11 +11,15 @@ import {
   TaskPriority,
   TaskStatus,
 } from '../types';
+import { isRemoteTask, isSavedTask, trackSnapshot } from './TaskRecords';
 
 export interface ManagedTaskOptions {
   executionMode: 'demo' | 'live';
   requestPrompt: string;
   requestedAgentId?: string;
+  heldId?: string;
+  /** Persist a released request before it can enter the dispatcher. */
+  onReady?: (task: TaskInfo) => void;
   /** Supplied by the local coordinator only, never read from a model's decomposition. */
   project?: {
     members: { agentId: string; phase: ProjectStep['phase'] }[];
@@ -61,7 +65,14 @@ export class TaskService {
     const project = execution?.project;
     if (project && project.members.length !== decompositions.length) throw new Error('팀 배정 정보가 누락되었습니다.');
     const planIds = decompositions.map((step, i) => step.id ?? `step-${i + 1}`);
-    const taskIds = decompositions.map(() => `task-${++this.taskIdCounter}-${this.instanceId}`);
+    const heldId = execution?.heldId;
+    if (heldId !== undefined && (!heldId.trim() || decompositions.length !== 1 || this.tasks.has(`task-held-${heldId}`))) {
+      throw new Error('보류 요청은 한 번에 한 건만 등록할 수 있으며 같은 요청을 중복 등록할 수 없습니다.');
+    }
+    const taskIds = decompositions.map(() => {
+      this.taskIdCounter++;
+      return heldId === undefined ? `task-${this.taskIdCounter}-${this.instanceId}` : `task-held-${heldId}`;
+    });
     const idMap = new Map(planIds.map((id, i) => [id, taskIds[i]]));
 
     for (const [index, decomp] of decompositions.entries()) {
@@ -95,7 +106,7 @@ export class TaskService {
           ...(project && {
             project: {
               id: parentTaskId ?? taskId, phase: project.members[index].phase,
-              sourceId: project.source?.project?.id,
+              sourceId: project.source?.project?.id ?? project.source?.id,
               ...(execution.executionMode === 'demo' && project.source && {
                 demoContext: project.source.project?.demoContext ?? project.source.requestPrompt,
               }),
@@ -112,6 +123,7 @@ export class TaskService {
       };
 
       this.record(task, 'registered', task.createdAt);
+      if (heldId !== undefined) execution?.onReady?.(task);
       this.tasks.set(taskId, task);
       created.push(task);
     }
@@ -127,7 +139,7 @@ export class TaskService {
 
   getPendingTasks(): TaskInfo[] {
     return Array.from(this.tasks.values())
-      .filter(t => t.status === TaskStatus.Pending)
+      .filter(t => t.status === TaskStatus.Pending && !isRemoteTask(t))
       .sort((a, b) => b.priority - a.priority); // higher priority first
   }
 
@@ -138,7 +150,7 @@ export class TaskService {
 
   markAssigned(taskId: string, agentId: string): void {
     const task = this.tasks.get(taskId);
-    if (task && task.status === TaskStatus.Pending && (!task.requestedAgentId || agentId === task.requestedAgentId)) {
+    if (task && !isRemoteTask(task) && task.status === TaskStatus.Pending && (!task.requestedAgentId || agentId === task.requestedAgentId)) {
       task.status = TaskStatus.Assigned;
       task.assignedAgentId = agentId;
       task.lastPulse = Date.now();
@@ -149,14 +161,14 @@ export class TaskService {
 
   pulseTask(taskId: string): void {
     const task = this.tasks.get(taskId);
-    if (task) {
+    if (task && !isRemoteTask(task)) {
       task.lastPulse = Date.now();
     }
   }
 
   markInProgress(taskId: string): void {
     const task = this.tasks.get(taskId);
-    if (task && task.status === TaskStatus.Assigned) {
+    if (task && !isRemoteTask(task) && task.status === TaskStatus.Assigned) {
       task.status = TaskStatus.InProgress;
       // Refresh the watchdog pulse so the stale-task check (which
       // measures inactivity from lastPulse) doesn't reset a task that
@@ -170,7 +182,7 @@ export class TaskService {
 
   markCompleted(taskId: string, output?: string): boolean {
     const task = this.tasks.get(taskId);
-    if (!task || task.status === TaskStatus.Completed || task.status === TaskStatus.Failed) return false;
+    if (!task || isRemoteTask(task) || task.status === TaskStatus.Completed || task.status === TaskStatus.Failed) return false;
     if (task.managedExecution && (task.status !== TaskStatus.InProgress || !output?.trim())) return false;
     if (output !== undefined) task.output = output.trim();
     task.status = TaskStatus.Completed;
@@ -186,7 +198,7 @@ export class TaskService {
 
   markFailed(taskId: string, error = '작업 실행에 실패했습니다.', type: 'failed' | 'cancelled' | 'interrupted' = 'failed'): boolean {
     const task = this.tasks.get(taskId);
-    if (!task || task.status === TaskStatus.Failed || task.status === TaskStatus.Completed) return false;
+    if (!task || isRemoteTask(task) || task.status === TaskStatus.Failed || task.status === TaskStatus.Completed) return false;
     task.status = TaskStatus.Failed;
     task.error = error;
     task.output = undefined;
@@ -220,16 +232,53 @@ export class TaskService {
     return true;
   }
 
-  /** Put saved records back. Work cut off by a restart fails, so nothing re-runs or bills on its own. */
+  /** Apply a storage snapshot silently. Never replace the object an active local run is using. */
+  syncRecords(records: TaskInfo[]): boolean {
+    let changed = false;
+    const ids = new Set(records.map(task => task.id));
+    for (const [id, current] of this.tasks) {
+      if (!ids.has(id) && isSavedTask(current) && (isRemoteTask(current) ||
+        current.status === TaskStatus.Completed || current.status === TaskStatus.Failed)) {
+        this.tasks.delete(id);
+        changed = true;
+      }
+    }
+    for (const record of records) {
+      const current = this.tasks.get(record.id);
+      if (current && !isRemoteTask(current) && (!isSavedTask(current)
+        || (current.status !== TaskStatus.Completed && current.status !== TaskStatus.Failed))) continue;
+      if (current && JSON.stringify(current) === JSON.stringify(record)) continue;
+      trackSnapshot(record);
+      this.tasks.set(record.id, record);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** Only invoked after the sync layer has checked ownership and re-read this exact attempt. */
+  recoverInterrupted(snapshot: TaskInfo): TaskInfo | undefined {
+    if (!isRemoteTask(snapshot) || this.tasks.get(snapshot.id) !== snapshot) return;
+    const task = { ...snapshot, history: snapshot.history?.slice() };
+    this.interrupt(task);
+    trackSnapshot(task);
+    this.tasks.set(task.id, task);
+    return task;
+  }
+
+  private interrupt(task: TaskInfo): void {
+    task.status = TaskStatus.Failed;
+    task.error = '이 창에서 결과를 확인할 수 없습니다. 다른 창에서 진행 중인지 확인하고 중단된 업무만 재시도하세요.';
+    task.output = undefined;
+    task.completedAt = Date.now();
+    this.record(task, 'interrupted', task.completedAt, task.error);
+  }
+
+  /** Restore an offline snapshot. Browser tabs use setupTaskSync to check live owners first. */
   restore(records: TaskInfo[], persistInterrupted?: (task: TaskInfo) => void): void {
     for (const task of records) {
       if (this.tasks.has(task.id)) continue;
       if (task.status !== TaskStatus.Completed && task.status !== TaskStatus.Failed) {
-        task.status = TaskStatus.Failed;
-        task.error = '이 창에서 결과를 확인할 수 없습니다. 다른 창에서 진행 중인지 확인하고 중단된 업무만 재시도하세요.';
-        task.output = undefined;
-        task.completedAt = Date.now();
-        this.record(task, 'interrupted', task.completedAt, task.error);
+        this.interrupt(task);
         persistInterrupted?.(task);
       }
       this.tasks.set(task.id, task);

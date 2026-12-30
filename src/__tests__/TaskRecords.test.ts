@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskService } from '../services/TaskService';
-import { RECORD_LIMIT, canRetryRecord, canRetryRecords, loadRecords, removeRecords, saveRecord } from '../services/TaskRecords';
+import { RECORD_LIMIT, canRetryRecord, canRetryRecords, isRemoteTask, loadRecords, removeRecords, saveRecord } from '../services/TaskRecords';
+import { setupTaskSync } from '../services/TaskSync';
+import { HELD_PREFIX, saveHeld } from '../services/HeldRequests';
+import * as heldRequests from '../services/HeldRequests';
 import { AgentRole, IEventBus, TaskInfo, TaskStatus } from '../types';
 
 class MemoryStorage implements Storage {
@@ -215,6 +218,37 @@ describe('task records', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
+  it('refuses a stale delete even when the replacement was saved in the same millisecond', () => {
+    const [task] = plan(new TaskService(bus), 1);
+    task.status = TaskStatus.Completed;
+    task.output = '원래 내용';
+    saveRecord(store, task);
+    saveRecord(store, { ...task, output: '새 내용' });
+    expect(removeRecords(store, [task])).toBe(false);
+    expect(loadRecords(store)[0].output).toBe('새 내용');
+  });
+
+  it('does not let a suspended owner overwrite a result saved by a newer attempt', () => {
+    const [task] = plan(new TaskService(bus), 1);
+    saveRecord(store, task);
+    saveRecord(store, { ...task, status: TaskStatus.Completed, output: '새 시도' });
+    task.status = TaskStatus.Completed;
+    task.output = '늦은 응답';
+    saveRecord(store, task);
+    expect(loadRecords(store)[0].output).toBe('새 시도');
+  });
+
+  it('shows the held plan before its numbered phases when all timestamps coincide', () => {
+    const [base] = plan(new TaskService(bus), 1);
+    const id = 'task-held-42';
+    for (const [taskId, phase] of [['task-12', 'final'], ['task-3', 'work'], [id, 'plan'],
+      ['task-2', 'work'], ['task-11', 'review']] as const) {
+      saveRecord(store, { ...base, id: taskId, project: { id, phase },
+        requestedAgentId: 'sunwoo', status: TaskStatus.Completed, output: '결과' });
+    }
+    expect(loadRecords(store).map(t => t.id)).toEqual([id, 'task-2', 'task-3', 'task-11', 'task-12']);
+  });
+
   it('preserves whole project threads and their revision source at the retention cutoff', () => {
     const [base] = plan(new TaskService(bus), 1);
     const sample = { ...base, requestedAgentId: 'sunwoo', status: TaskStatus.Completed, output: '결과', dependencyTaskIds: [] };
@@ -261,5 +295,237 @@ describe('task records', () => {
     service.markFailed(task.id, '오류');
     expect(service.clearFinished()).toHaveLength(1);
     expect(service.getAllTasks()).toEqual([]);
+  });
+
+  it('persists a held registration before insertion and never dispatches it twice or after a failed save', () => {
+    const service = new TaskService(bus);
+    const work = [{ agent: AgentRole.PM, task: '회의 준비' }];
+    const options = { ...execution, heldId: 'abc', requestedAgentId: 'sunwoo' };
+    const rejected = () => { throw new Error('저장 오류'); };
+    expect(() => service.createTasksFromDecomposition(work, null, { ...options, onReady: rejected })).toThrow('저장 오류');
+    expect(service.getAllTasks()).toEqual([]);
+    expect(bus.emit).not.toHaveBeenCalled();
+    const onReady = vi.fn((task: TaskInfo) => {
+      expect(task.id).toBe('task-held-abc');
+      expect(task.history?.[0].type).toBe('registered');
+      expect(service.getTask(task.id)).toBeUndefined();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+    const [task] = service.createTasksFromDecomposition(work, null, { ...options, onReady });
+    expect(() => service.createTasksFromDecomposition(work, null, { ...options, onReady })).toThrow('중복');
+    expect(() => service.createTasksFromDecomposition([...work, ...work], null, { ...options, heldId: 'xyz', onReady })).toThrow();
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(service.getPendingTasks()).toEqual([task]);
+  });
+
+  it('protects a direct handoff and held source projects during cleanup', () => {
+    const service = new TaskService(bus);
+    const [source] = plan(service, 1);
+    Object.assign(source, { status: TaskStatus.Completed, output: '조사 결과' });
+    const [lead] = service.createTasksFromDecomposition([{ agent: AgentRole.PM, task: '팀 기획' }], null,
+      { ...execution, project: { source, members: [{ agentId: 'sunwoo', phase: 'plan' }] } });
+    expect(lead.project?.sourceId).toBe(source.id);
+    Object.assign(lead, { status: TaskStatus.Completed, output: '기획' });
+    saveRecord(store, source);
+    saveRecord(store, lead);
+    for (let i = 0; i < RECORD_LIMIT - 1; i++) {
+      saveRecord(store, { ...source, id: 'other-' + i, createdAt: lead.createdAt + i + 1 });
+    }
+    expect(loadRecords(store)[0].id).toBe(source.id);
+    const hold = saveHeld(store, { mode: 'live', prompt: '다음 단계', sourceId: lead.id });
+    const work = { ...lead, id: 'step', project: { ...lead.project!, phase: 'work' as const } };
+    saveRecord(store, work);
+    saveRecord(store, { ...source, id: 'newer', createdAt: lead.createdAt + 200 });
+    expect(loadRecords(store).map(t => t.id)).toEqual(expect.arrayContaining([source.id, lead.id, work.id]));
+    expect(removeRecords(store, [source, lead, work])).toBe(false);
+    expect(removeRecords(store, [work])).toBe(false);
+    store.removeItem(HELD_PREFIX + hold.id);
+    expect(removeRecords(store, [source, lead, work])).toBe(true);
+  });
+});
+
+describe('cross-tab snapshots', () => {
+  const page = new EventTarget();
+  const documentEvents = new EventTarget();
+  const refresh = vi.fn();
+  const warn = vi.fn();
+  let stop: () => void;
+
+  function watch(service: TaskService, request?: unknown) {
+    vi.stubGlobal('window', Object.assign(page, { navigator: { locks: request ? { request } : undefined } }));
+    vi.stubGlobal('document', documentEvents);
+    stop = setupTaskSync(service, store, refresh, warn);
+  }
+
+  function send(key: string | null) {
+    page.dispatchEvent(Object.assign(new Event('storage'), { storageArea: store, key, newValue: null }));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    refresh.mockClear();
+    warn.mockClear();
+  });
+  afterEach(() => {
+    stop?.();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('keeps live work read-only even with a copied tab marker, then mirrors completion and removal', async () => {
+    const owner = new TaskService(bus);
+    const [work] = plan(owner, 1);
+    const key = 'offis-task:' + work.id;
+    saveRecord(store, work);
+    const copy = new MemoryStorage();
+    copy.setItem(key, 'running');
+    vi.stubGlobal('sessionStorage', copy);
+    const observer = new TaskService(bus);
+    vi.mocked(bus.emit).mockClear();
+    const request = vi.fn((_key, _options, fn) => Promise.resolve(fn(null)));
+    watch(observer, request);
+    await vi.advanceTimersByTimeAsync(0);
+    const snapshot = observer.getTask(work.id)!;
+    expect(isRemoteTask(snapshot)).toBe(true);
+    expect(observer.getPendingTasks()).toEqual([]);
+    expect(observer.clearFinished()).toEqual([]);
+    observer.markAssigned(work.id, 'wrong');
+    expect(observer.markFailed(work.id)).toBe(false);
+    expect(snapshot.status).toBe(TaskStatus.Pending);
+    expect(bus.emit).not.toHaveBeenCalled();
+    expect(loadRecords(store)[0].status).toBe(TaskStatus.Pending);
+    owner.markAssigned(work.id, 'pm-1');
+    owner.markInProgress(work.id);
+    store.setItem(key, JSON.stringify(work));
+    send(key);
+    expect(observer.getTask(work.id)?.status).toBe(TaskStatus.InProgress);
+    owner.markCompleted(work.id, '완료된 문서');
+    store.setItem(key, JSON.stringify(work));
+    documentEvents.dispatchEvent(new Event('visibilitychange'));
+    expect(observer.getTask(work.id)?.output).toBe('완료된 문서');
+    expect(isRemoteTask(observer.getTask(work.id)!)).toBe(false);
+    send(key); // Late deletion event must not delete a newer saved record.
+    expect(observer.getTask(work.id)).toBeDefined();
+    store.removeItem(key);
+    send(null);
+    expect(observer.getTask(work.id)).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('recovers an orphan only after the owner lock disappears, with no implicit execution', async () => {
+    const [work] = plan(new TaskService(bus), 1);
+    saveRecord(store, work);
+    const observer = new TaskService(bus);
+    let held = true;
+    watch(observer, (_key: string, _opts: object, fn: (lock: unknown) => boolean) => Promise.resolve(fn(held ? null : {})));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isRemoteTask(observer.getTask(work.id)!)).toBe(true);
+    held = false;
+    await vi.advanceTimersByTimeAsync(15_000);
+    const interrupted = observer.getTask(work.id)!;
+    expect(interrupted.status).toBe(TaskStatus.Failed);
+    expect(loadRecords(store)[0].history?.at(-1)?.type).toBe('interrupted');
+    expect(observer.getPendingTasks()).toEqual([]);
+    const retry = vi.fn(() => observer.resetForRetry(work.id, execution));
+    expect(await canRetryRecord(store, interrupted, retry)).toBe(true);
+    expect(observer.getPendingTasks()).toEqual([interrupted]);
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes active state conservatively without locks and leaves stored data alone', async () => {
+    const [work] = plan(new TaskService(bus), 1);
+    saveRecord(store, work);
+    const observer = new TaskService(bus);
+    watch(observer);
+    await vi.advanceTimersByTimeAsync(75_000);
+    expect(isRemoteTask(observer.getTask(work.id)!)).toBe(true);
+    saveRecord(store, work); // The owner was still waiting for a worker.
+    await vi.advanceTimersByTimeAsync(75_000);
+    expect(isRemoteTask(observer.getTask(work.id)!)).toBe(true);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(observer.getTask(work.id)?.status).toBe(TaskStatus.Failed);
+    expect(loadRecords(store)[0].status).toBe(TaskStatus.Pending);
+    expect(observer.getPendingTasks()).toEqual([]);
+  });
+
+  it('serializes HTTP recovery and retry, checking again if an owner wakes up while waiting', async () => {
+    const [work] = plan(new TaskService(bus), 1);
+    saveRecord(store, work);
+    const observer = new TaskService(bus);
+    const lock = vi.spyOn(heldRequests, 'fallbackLock').mockImplementation(async operation => operation());
+    try {
+      watch(observer);
+      Object.assign(page, { location: { protocol: 'http:' } });
+      await vi.advanceTimersByTimeAsync(75_000);
+      expect(lock).not.toHaveBeenCalled();
+      lock.mockImplementationOnce(async operation => {
+        saveRecord(store, work);
+        return operation();
+      });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(lock).toHaveBeenCalledTimes(1);
+      expect(isRemoteTask(observer.getTask(work.id)!)).toBe(true);
+      await vi.advanceTimersByTimeAsync(90_000);
+      const interrupted = observer.getTask(work.id)!;
+      expect(interrupted.status).toBe(TaskStatus.Failed);
+      expect(lock).toHaveBeenCalledTimes(2);
+      const retry = vi.fn();
+      lock.mockImplementationOnce(async operation => {
+        saveRecord(store, { ...work, status: TaskStatus.Completed, output: '다른 창의 새 결과' });
+        return operation();
+      });
+      expect(await canRetryRecord(store, interrupted, retry)).toBe(false);
+      expect(lock).toHaveBeenCalledTimes(3);
+      expect(retry).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(page, 'location');
+      lock.mockRestore();
+    }
+  });
+
+  it('does not replace a local pending task on storage updates or sync after disposal', () => {
+    const service = new TaskService(bus);
+    const [local] = plan(service, 1);
+    saveRecord(store, local);
+    watch(service);
+    send(null);
+    expect(service.getPendingTasks()[0]).toBe(local);
+    expect(isRemoteTask(local)).toBe(false);
+    stop();
+    const [other] = plan(new TaskService(bus), 1);
+    saveRecord(store, other);
+    send('offis-task:' + other.id);
+    expect(service.getAllTasks()).toEqual([local]);
+  });
+
+  it('keeps an unsaved local result available when an older active record remains after a quota error', () => {
+    const service = new TaskService(bus);
+    const [local] = plan(service, 1);
+    saveRecord(store, local);
+    watch(service);
+    service.markAssigned(local.id, 'pm-1');
+    service.markInProgress(local.id);
+    service.markCompleted(local.id, '저장 전 결과');
+    vi.spyOn(store, 'setItem').mockImplementationOnce(() => { throw new Error('quota'); });
+    expect(() => saveRecord(store, local)).toThrow('quota');
+    send(null);
+    expect(service.getTask(local.id)?.output).toBe('저장 전 결과');
+    expect(service.getPendingTasks()).toEqual([]);
+  });
+
+  it('does not overwrite a finished record that arrived during an outstanding lock probe', async () => {
+    const [work] = plan(new TaskService(bus), 1);
+    saveRecord(store, work);
+    const observer = new TaskService(bus);
+    let check!: () => void;
+    watch(observer, (_key: string, _opts: object, fn: (lock: unknown) => boolean) =>
+      new Promise<boolean>(resolve => { check = () => resolve(fn({})); }));
+    const key = 'offis-task:' + work.id;
+    store.setItem(key, JSON.stringify({ ...work, status: TaskStatus.Completed, output: '결과 도착' }));
+    check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loadRecords(store)[0].status).toBe(TaskStatus.Completed);
+    send(key);
+    expect(observer.getTask(work.id)?.output).toBe('결과 도착');
   });
 });

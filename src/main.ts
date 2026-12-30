@@ -58,6 +58,7 @@ import { setupAllEventHandlers } from './core/AppEventHandlers';
 import { logger } from './core/Logger';
 import { recordTaskHistory, registerToolCommands } from './core/ToolCommands';
 import { setupTeamOffice } from './ui/TeamOffice';
+import { mountVideoStudio } from './video/Menu';
 import { HUDManager } from './ui/HUDManager';
 import { TaskWorkspace, getTaskMetrics } from './ui/TaskWorkspace';
 
@@ -327,6 +328,7 @@ export class PixelOfficeApp {
       this.app.stage.visible = dashboard;
       this.app.ticker.maxFPS = dashboard ? 0 : 12;
     });
+    mountVideoStudio();
   }
 
   private setupDOMListeners(): void {

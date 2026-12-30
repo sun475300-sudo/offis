@@ -1,0 +1,80 @@
+<!doctype html><html><meta charset="utf-8"><style>*{margin:0}canvas{display:block}</style><canvas width="1280" height="720"></canvas>
+<script>
+const c=document.querySelector("canvas").getContext("2d",{alpha:false});
+const base=document.createElement("canvas");base.width=1280;base.height=720;
+const pi=Math.PI, TAU=2*pi;
+const colors=['#6cffe4','#ff9751'];
+function ring(x,y,r,ink,w=0){
+ c.beginPath(); c.arc(x,y,r,0,TAU)
+ if(w){c.strokeStyle=ink;c.lineWidth=w;c.stroke()}
+ else{c.fillStyle=ink;c.fill()}
+}
+function glow(x,y,r,ink,strength) {
+ const g=c.createRadialGradient(x,y,0,x,y,r);
+ g.addColorStop(0,ink+strength);g.addColorStop(1,ink+'00');ring(x,y,r,g)
+}
+
+c.fillStyle='#061327';c.fillRect(0,0,1280,720)
+glow(640,310,680,'#205880','9a')
+for(const [cx,cy,angle] of [[100,0,.3],[1280,505,-.6],[230,720,-.48],[827,-70,1.3]]){
+ c.save();c.translate(cx,cy);c.rotate(angle);c.scale(1.2,.8)
+ for(let r=36;r<320;r+=11){
+  c.beginPath()
+  for(let t=0;t<TAU+.025;t+=.024){
+   const radius=r*(.97+.13*Math.sin(t*3+r*.005)+.11*Math.cos(t*5+.8)+.08*Math.sin(t*8))
+   c.lineTo(radius*Math.cos(t),radius*Math.sin(t))
+  }
+  c.fillStyle='#122c3b10';c.fill()
+  c.strokeStyle='#3f719446';c.lineWidth=.8;c.stroke()
+ }
+ c.restore()
+}
+for(let x=0;x<=1280;x+=24){
+ for(let y=0;y<=720;y+=24){
+  c.fillStyle='#a4c9d14d'
+  c.fillRect(x-.75,y-.75,1.5,1.5)
+  if(x%120===0 && y%120===0) { c.fillRect(x-4,y,8,1); c.fillRect(x,y-4,1,8) }
+ }
+}
+for(let r=60;r<=450;r+=84){
+ c.setLineDash([4,9]);ring(640,328,r,'#82c2d334',1.4)
+}
+c.setLineDash([])
+base.getContext('2d').drawImage(c.canvas,0,0)
+const historyData=[]
+const arrow=new Path2D('M15 0 L-9 -9 L-6 0 L-9 9 Z')
+function monitor(data) {
+ c.drawImage(base,0,0,1280,720)
+ historyData.push(data)
+ if(historyData.length>69)historyData.shift()
+ for(let i=0;i<data.length;i++){
+  const {target:[x,y],points}=data[i],ink=colors[i]
+  glow(x,y,145,ink,'37')
+  ring(x,y,35,ink+'21'); ring(x,y,28,ink,1.7)
+  c.setLineDash([1.5,3]);ring(x,y,36,ink+'be',2);c.setLineDash([])
+  c.save();c.translate(x,y);c.strokeStyle=ink
+  for(let j=0;j<4;j++) {
+    c.rotate(pi/2); c.lineWidth=3;c.beginPath();c.moveTo(19,0);c.lineTo(40,0);c.stroke()
+  }
+  c.rotate(pi/4); c.lineWidth=2;c.strokeRect(-5,-5,10,10);c.restore()
+  points.forEach(([x,y],idx)=>{
+   const [sx,sy]=historyData[0][i].points[idx]
+   const g=c.createLinearGradient(sx,sy,x,y)
+   g.addColorStop(0,ink+'00');g.addColorStop(.44,ink+'55');g.addColorStop(1,ink+'f5')
+   c.lineCap='round';c.lineJoin='round'
+   c.beginPath()
+   for(const frame of historyData)c.lineTo(...frame[i].points[idx])
+   c.strokeStyle=g;c.lineWidth=2.4;c.stroke()
+   c.globalAlpha=.12;c.lineWidth=8;c.stroke();c.globalAlpha=1
+  })
+  points.forEach(([x,y],idx)=>{
+   const [a,b]=historyData[Math.max(0,historyData.length-10)][i].points[idx]
+   c.save();c.translate(x,y);c.rotate(Math.atan2(y-b,x-a))
+   glow(0,0,40,ink,'53');c.strokeStyle='#071224';c.lineWidth=4;c.stroke(arrow)
+   c.fillStyle=ink; c.fill(arrow); c.strokeStyle='#fffeec';c.lineWidth=.85;c.stroke(arrow)
+   ring(0,0,2.6,'#0c2b38')
+   c.restore()
+  })
+ }
+}
+</script>

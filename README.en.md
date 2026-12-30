@@ -10,7 +10,7 @@ Offis splits a request into steps and assigns them to AI workers. Watch each wor
 
 The first screen is **팀 오피스** (Team office). Choose **전체 채팅** (Team chat) to send one goal to the team. Select one of the eight seated workers or search 42 roles under **전체 에이전트** (All agents). Choose **업무 대시보드** (Task dashboard) for the pixel office, group chat, automatic assignment and exports.
 
-[Role inputs and outputs](docs/MYCLAW-ROLES.md) · [Research and test report](docs/MYCLAW-REVIEW.md) (Korean)
+[Role inputs and outputs](docs/MYCLAW-ROLES.md) · [Research and test report](docs/MYCLAW-REVIEW.md) · [Inbox and handoff tests](docs/OFFIS-FOLLOWUP.md) (Korean)
 
 ![The dashboard with the pixel office in the center and the task form on the right](docs/images/office.png)
 
@@ -63,6 +63,13 @@ Busy workers queue new assignments. Up to three AI calls can run at once per tab
 
 Sunwoo is an Offis assistant. Mention `@선우` in group chat to call this worker. MyClaw skills, integrations and schedules are reference information. Offis does not sign into those services, run scheduled jobs, send emails or edit videos.
 
+## Hand off a result or hold a request
+
+- Select **팀에 이어 맡기기** (Continue with the team) under a completed direct assignment. Only that request and its result accompany the new goal when you send it. Choose **새 요청** (New request) to detach them.
+- Choose **대기함에 저장** (Save for later) in either chat to keep the request, recipient and mode in this browser. The optional local review time changes the badge. It never triggers a notification or an automatic submission.
+- Select **대기함 → 지금 실행** (Inbox → Run now) in the original mode. Live mode asks you to confirm the cost before starting. Already submitted requests waiting for a busy worker proceed automatically.
+- Offis keeps any original results referenced by held requests. Clearing site data in your browser removes both.
+
 ## Save results and retry steps
 
 With automatic assignment in live mode, the AI plans **one to eight steps**. Workers take turns and use the results of the earlier steps they depend on.
@@ -77,7 +84,7 @@ With automatic assignment in live mode, the AI plans **one to eight steps**. Wor
 | Stop a step | Select **취소** (Cancel). The card will show the step as failed. |
 | Retry a step | Return to the original mode and select **재시도** (Retry). Retry any failed prerequisites first. |
 
-The browser keeps the **50 most recent task cards** plus unfinished work, its prerequisites, complete project threads at the cutoff and their revision sources. Reloading flags unfinished tasks for review without resending them. Check the original tab if it still has a request in progress. A single request can create several cards.
+The browser keeps the **50 most recent task cards** plus unfinished work, its prerequisites, complete project threads at the cutoff and their revision sources. Other tabs on the same origin show active requests as **다른 창** (Other tab). Manage them in the original tab. If the owner disappears or the response is lost, check the provider before retrying to avoid duplicate charges. Offis never resubmits automatically. A single request can create several cards.
 Each address and port has its own history. Download any results you want to keep.
 
 ## Connect an AI provider
@@ -153,7 +160,7 @@ pnpm run build
 pnpm run preview
 ```
 
-The tests use mock AI responses. Paid API calls have yet to be verified. With Python Playwright and system Chromium available, run `python scripts/check-team-office.py` and `python scripts/check-project-chat.py` against the development server for routing, recovery and team handoffs.
+The tests use mock AI responses. Paid API calls have yet to be verified. With Python Playwright and system Chromium available, run `python scripts/check-team-office.py`, `python scripts/check-project-chat.py` and `python scripts/check-held-requests.py` against the development server for routing, recovery, team handoffs and cross-tab coordination.
 Open <http://127.0.0.1:4173> after the preview server starts. Both development and preview servers include the AI gateway.
 Hosting the static `dist/` files alone leaves out the gateway.
 

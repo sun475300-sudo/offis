@@ -137,14 +137,13 @@ def check_interrupted(page, calls, held):
     other = page.context.new_page()
     other.goto(page.url, wait_until="domcontentloaded")
     enable_live_mock(other)
-    other.locator("#team-history").get_by_role("button", name="재시도").click()
-    expect(other.locator("#team-message")).to_contain_text("다른 창")
-    expect(other.locator("#team-history article")).to_contain_text("결과 확인 필요")
+    running = other.locator('#team-history article[data-status="in_progress"]')
+    expect(running).to_contain_text("다른 창")
+    expect(running.get_by_role("button")).to_have_count(0)
     other.click("#show-office")
     other.click("#open-dashboard")
-    other.once("dialog", lambda dialog: dialog.accept())
-    other.click("#btn-clear-tasks")
-    expect(other.locator("#task-request-message")).to_contain_text("지우지 않았습니다")
+    expect(other.locator("#btn-clear-tasks")).to_be_disabled()
+    expect(other.locator(".task-card-status")).to_contain_text("다른 창")
     assert other.evaluate("""() => Object.keys(localStorage).some(k =>
       k.startsWith('offis-task:') && JSON.parse(localStorage[k]).status === 'in_progress')""")
     other.close()
@@ -153,7 +152,10 @@ def check_interrupted(page, calls, held):
     held.pop().abort()
     page.click('[data-employee="sunwoo"]')
     failed = page.locator('#team-history [data-status="failed"]')
-    expect(failed).to_contain_text("중단")
+    # Navigation may reject fetch before unload or simply release the lock.
+    # Neither gives us evidence that the server skipped the first request.
+    expect(failed).to_contain_text("결과 확인 필요")
+    expect(failed.locator(".task-history li").last).to_contain_text("실행 결과 확인 필요")
     failed.get_by_role("button", name="재시도").click()
     expect(page.locator("#team-message")).to_contain_text("실행 모드")
     assert len(calls) == 1

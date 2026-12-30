@@ -1,3 +1,4 @@
+import { isPromo, type Notice } from '../video/Promo';
 import { AgentProfile, getProfile } from '../agent/Directory';
 import type { Orchestrator } from '../core/Orchestrator';
 import { EventType, IEventBus, TaskInfo, TaskStatus } from '../types';
@@ -5,8 +6,12 @@ import { appendHistory, needsResultCheck } from './TaskHistory';
 import type { TaskWorkspace } from './TaskWorkspace';
 import { officeAvatar, officeTeam, setupScene } from './OfficeScene';
 import { projectExample, renderProjectChat, showProjectIntro } from './ProjectChat';
+import { autoHelp, autoLength, setupAutoVideo } from './AutoVideo';
+import { selectedSource } from '../services/ProjectExecution';
+import { isRemoteTask, isSavedTask, loadRecords } from '../services/TaskRecords';
+import { HELD_PREFIX, type HeldInput, listHeld, saveHeld, releaseHeld, removeHeld } from '../services/HeldRequests';
+import { setupHeldRequests } from './HeldRequests';
 import './team-office.css';
-
 
 const status = {
   [TaskStatus.Pending]: '접수 완료 · 순서 대기 중',
@@ -27,6 +32,40 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
   const input = el('team-request') as HTMLTextAreaElement;
   const form = el('team-form') as HTMLFormElement;
   const drafts = new Map<string, string>();
+  const promoCard = text('section','');
+  promoCard.id = 'promo-receipt';
+  promoCard.hidden = true;
+  promoCard.setAttribute('aria-label','이 탭의 최근 영상 요청');
+  el('team-history').after(promoCard);
+  let launching = false;
+  let resultUrl: string | undefined;
+  async function requestPromo() {
+    if (launching) throw new Error('영상 제작을 여는 중입니다.');
+    launching = true;
+    try {
+      const studio = await import('../video/Studio');
+      const notice: Notice = (state, detail, movie) => {
+        if (state === 'waiting' || movie) {
+          if (resultUrl) URL.revokeObjectURL(resultUrl);
+          resultUrl = movie ? URL.createObjectURL(movie) : undefined;
+        }
+        promoCard.dataset.state = state;
+        promoCard.hidden = !together;
+        const current = text('p',detail);
+        current.setAttribute('role','status');
+        promoCard.replaceChildren(text('strong','Video Studio · 로컬 홍보영상'), current);
+        if (resultUrl) {
+          const save = document.createElement('a');
+          save.href = resultUrl;
+          save.textContent = state === 'completed' ? '완성본 MP4 저장' : '직전 성공본 저장';
+          save.download = 'offis-promo.mp4';
+          promoCard.append(save);
+        }
+        promoCard.append(text('small','이 탭에서만 유지됩니다. 새로고침 전에 저장하세요.'));
+      };
+      if (!together || !chatting || revision || !studio.openStudio(notice)) throw new Error('요청을 보류했습니다. 기존 작업은 유지됩니다.');
+    } finally { launching = false; }
+  }
   const service = orchestrator.getTaskService();
   let active = officeTeam[0];
   let chatting = false;
@@ -34,13 +73,30 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
   let revision: string | undefined;
   const draftKey = () => together ? 'project:' + (revision ?? '') : active.id;
 
+  function showMode() {
+    const live = orchestrator.getLLMStatus().mode === 'live';
+    const local = together && autoLength(input.value, !!auto && !revision);
+    const fallback = live ? (together ? '실제 AI · 최대 7회 호출 · 비용 발생' : '실제 AI · 전송 시 비용 발생')
+      : '시뮬레이션 · AI 호출 없음';
+    el('team-mode').textContent = together && isPromo(input.value) ? '영상 수동 편집 · AI 호출 없음'
+      : local ? '영상 자동 제작 · AI 호출 없음'
+      : (auto && together ? '일반 요청 · ' : '') + fallback;
+  }
+
   function updateRevision() {
-    const previous = revision && service.getTask(revision);
-    el('project-revision').hidden = !together || !previous;
-    el('project-revision').querySelector('span')!.textContent = previous ? '수정 중 · ' + previous.requestPrompt : '';
+    const previous = selectedSource(service.getAllTasks(), revision);
+    const direct = previous && !previous.project;
+    el('project-revision').hidden = !together || !revision;
+    input.setAttribute('aria-describedby', together && revision ? 'project-revision team-mode team-message' : 'team-mode team-message');
+    const label = direct ? getProfile(previous.requestedAgentId!)?.name + '의 요청과 결과를 팀에 전달' : '수정 중';
+    el('project-revision').querySelector('span')!.textContent = previous
+      ? label + ' · ' + previous.requestPrompt : '기존 결과를 찾을 수 없습니다. 새 요청을 선택하세요.';
     input.placeholder = !together ? active.name + '에게 맡길 업무를 적어 주세요.'
-      : previous ? '이 결과에서 바꾸고 싶은 점을 적어 주세요.' : '팀과 함께 만들고 싶은 것을 알려 주세요.';
-    input.value = drafts.get(draftKey()) ?? '';
+      : direct ? '이 결과로 팀이 완성할 일을 알려 주세요.' : previous ? '이 결과에서 바꾸고 싶은 점을 적어 주세요.' : '팀과 함께 만들고 싶은 것을 알려 주세요.';
+    const draft = drafts.get(draftKey()) ?? '';
+    if (input.value !== draft) input.value = draft;
+    auto?.show(together, !!revision);
+    showMode();
   }
 
   const projectActions = {
@@ -51,7 +107,8 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
         throw new Error('이전 결과와 같은 실행 모드에서 수정을 요청하세요.');
       }
       revision = id;
-      updateRevision();
+      if (!together) openProjects();
+      else updateRevision();
       input.focus();
     },
     error: (message: string) => { el('team-message').textContent = message; },
@@ -69,6 +126,7 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
 
   el('team-office').addEventListener('keydown', event => event.stopPropagation());
   const updateScene = setupScene(el('office-scene'), select);
+  const auto = setupAutoVideo(openProjects, useExample);
   function renderList(tasks: TaskInfo[]) {
     const recent = new Map<string, TaskInfo>();
     for (const task of [...tasks].reverse()) {
@@ -115,17 +173,17 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
 
   function renderChat(tasks: TaskInfo[]) {
     const live = orchestrator.getLLMStatus().mode === 'live';
-    el('team-mode').textContent = live ? '실제 AI · 전송 시 비용 발생' : '시뮬레이션 · AI 호출 없음';
+    showMode();
     const history = el('team-history');
     if (together) {
-      if (live) el('team-mode').textContent = '실제 AI · 최대 7회 호출 · 비용 발생';
       const projects = tasks.filter(t => !!t.project);
-      showProjectIntro(el('team-intro'), live, projects.length > 0, useExample);
-      renderProjectChat(history, projects, projectActions);
+      showProjectIntro(el('team-intro'), live, projects.length > 0, useExample, !!auto);
+      renderProjectChat(history, tasks, projectActions);
       return;
     }
     const open = new Set(Array.from(history.querySelectorAll<HTMLDetailsElement>('details[open]')).map(node => node.dataset.taskId));
     const focused = document.activeElement?.closest('#team-history article') as HTMLElement | null;
+    const onButton = document.activeElement instanceof HTMLButtonElement;
     history.replaceChildren();
     for (const task of tasks) {
       if (task.project || task.requestedAgentId !== active.id) continue;
@@ -135,11 +193,22 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
       answer.dataset.status = task.status;
       answer.dataset.taskId = task.id;
       const mode = task.executionMode === 'live' ? '실제 AI' : '시뮬레이션';
-      const state = needsResultCheck(task) ? '결과 확인 필요' : task.executionMode === 'demo' && task.status === TaskStatus.Completed ? '체험 종료' : status[task.status];
+      const state = isRemoteTask(task) ? '다른 창 · ' + status[task.status] : needsResultCheck(task) ? '결과 확인 필요' : task.executionMode === 'demo' && task.status === TaskStatus.Completed ? '체험 종료' : status[task.status];
       answer.append(text('strong', `${active.name} · ${mode} · ${state}`));
       if (task.output || task.error) answer.append(text('p', task.output || task.error!));
       appendHistory(answer, task, open.has(task.id));
-      if (task.status !== TaskStatus.Completed) {
+      if (task.status === TaskStatus.Completed && task.output?.trim()) {
+        const share = document.createElement('button');
+        share.type = 'button';
+        share.textContent = '팀에 이어 맡기기';
+        share.dataset.handoff = task.id;
+        share.addEventListener('click', () => {
+          try { projectActions.revise(task.id); } catch (error) {
+            projectActions.error(error instanceof Error ? error.message : String(error));
+          }
+        });
+        answer.append(share);
+      } else if (task.status !== TaskStatus.Completed && !isRemoteTask(task)) {
         const retry = task.status === TaskStatus.Failed;
         const action = document.createElement('button');
         action.textContent = retry ? '재시도' : '취소';
@@ -156,7 +225,10 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
         answer.append(action);
       }
       history.append(request, answer);
-      if (focused?.dataset.taskId === task.id) answer.querySelector('summary')?.focus({ preventScroll: true });
+      if (focused?.dataset.taskId === task.id) {
+        const target = onButton ? answer.querySelector('button') : null;
+        (target ?? answer.querySelector('summary'))?.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -172,6 +244,7 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
     chatting = open;
     el('team-office').classList.toggle('chatting', open);
     el('team-chat').hidden = !open;
+    promoCard.hidden = !together || !promoCard.dataset.state;
     el('office-scene').hidden = open;
     el('show-chat').setAttribute('aria-pressed', String(open));
     el('show-office').setAttribute('aria-pressed', String(!open));
@@ -184,7 +257,6 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
     el('team-message').textContent = '';
     if (open) {
       if (!together) showIntro();
-      if (revision && !service.getTask(revision)) revision = undefined;
       updateRevision();
     }
     refresh();
@@ -214,6 +286,107 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
     together = true;
     showChat(true);
   }
+  const mode = () => orchestrator.getLLMStatus().mode;
+  function heldSource(item: HeldInput) {
+    if (!item.sourceId) return;
+    const source = selectedSource(service.getAllTasks(), item.sourceId);
+    if (source && isSavedTask(source) && source.executionMode === item.mode
+        && source.status === TaskStatus.Completed && source.output?.trim()) return source;
+  }
+
+  function verifySource(item: HeldInput) {
+    if (!item.sourceId) return;
+    const source = heldSource(item);
+    const stored = selectedSource(loadRecords(localStorage), item.sourceId);
+    if (!source || !stored || stored.status !== TaskStatus.Completed || stored.executionMode !== item.mode ||
+        stored.id !== source.id || stored.requestPrompt !== source.requestPrompt || stored.output !== source.output) {
+      throw new Error('저장된 이전 결과를 확인할 수 없습니다. 요청을 복사해 새로 작성하세요.');
+    }
+  }
+
+  // The text inbox has its own dispatcher. Never route a Studio command to it.
+  function checkHeldTarget(item: HeldInput) {
+    if (!item.agentId && (isPromo(item.prompt) || autoLength(item.prompt, !!auto && !item.sourceId))) {
+      throw new Error('영상 명령은 전체 채팅에서 직접 보내세요. 자동 제작을 시작한 뒤 보류할 수 있습니다.');
+    }
+  }
+
+  const heldDialog = setupHeldRequests({
+    mode,
+    source: heldSource,
+    list: () => listHeld(localStorage),
+    save: item => {
+      checkHeldTarget(item);
+      verifySource(item);
+      try { saveHeld(localStorage, item); }
+      catch (error) {
+        if (error instanceof DOMException) throw new Error('대기 요청을 저장할 수 없습니다. 브라우저 저장 공간과 권한을 확인하세요.');
+        throw error;
+      }
+      drafts.delete(draftKey());
+      if (together) revision = undefined;
+      updateRevision();
+      refreshHeld();
+      el('team-message').textContent = '대기함에 저장했습니다. 지금 실행을 선택할 때까지 전송하지 않습니다.';
+    },
+    run: async id => {
+      const item = await releaseHeld(localStorage, id, mode, (saved, persist) => {
+        checkHeldTarget(saved);
+        verifySource(saved);
+        orchestrator.processHeld(saved, persist);
+      });
+      refreshHeld();
+      if (item.agentId) select(getProfile(item.agentId)!);
+      else {
+        revision = undefined;
+        openProjects();
+      }
+      el('team-message').textContent = '대기 요청을 접수했습니다.';
+    },
+    remove: async id => {
+      await removeHeld(localStorage, id);
+      refreshHeld();
+    },
+  });
+  let dueTimer: number | undefined;
+  function refreshHeld() {
+    clearTimeout(dueTimer);
+    const count = el('held-count');
+    try {
+      const items = listHeld(localStorage);
+      const now = Date.now();
+      const due = items.filter(t => t.remindAt !== undefined && t.remindAt <= now).length;
+      count.textContent = String(items.length);
+      count.classList.toggle('due', !!due);
+      const summary = '대기함 ' + items.length + '건' + (due ? ' · 확인할 시간 ' + due + '건' : '');
+      el('open-held-requests').setAttribute('aria-label', summary);
+      el('open-held-requests').title = summary;
+      // The timer updates the inbox badge only. Dispatch requires a user action.
+      const next = items.find(t => t.remindAt && t.remindAt > now)?.remindAt;
+      if (next) dueTimer = window.setTimeout(refreshHeld, Math.min(next - now + 20, 2_147_000_000));
+    } catch { count.textContent = '?'; }
+    heldDialog.refresh();
+  }
+  refreshHeld();
+  window.addEventListener('storage', event => {
+    if (event.key === null || event.key.startsWith(HELD_PREFIX)) refreshHeld();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshHeld(); });
+  const inbox = el('open-held-requests') as HTMLButtonElement;
+  inbox.addEventListener('click', heldDialog.open);
+  inbox.disabled = false;
+  el('hold-request').addEventListener('click', () => {
+    const sourceId = together ? revision : undefined;
+    const source = selectedSource(service.getAllTasks(), sourceId);
+    if (sourceId && (!source || source.executionMode !== mode())) {
+      projectActions.error('같은 모드로 완료한 결과를 선택하세요.');
+      return;
+    }
+    heldDialog.hold({
+      prompt: input.value, mode: mode(), agentId: together ? undefined : active.id,
+      sourceId, sourceLabel: source?.requestPrompt?.slice(0, 120),
+    });
+  });
   el('open-project-chat').addEventListener('click', openProjects);
   el('team-together').addEventListener('click', openProjects);
   el('new-project').addEventListener('click', () => {
@@ -240,7 +413,10 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
   for (const button of document.querySelectorAll('.team-directory-trigger')) {
     button.addEventListener('click', () => workspace.openDirectory(together ? undefined : active, select));
   }
-  input.addEventListener('input', () => drafts.set(draftKey(), input.value));
+  input.addEventListener('input', () => {
+    drafts.set(draftKey(), input.value);
+    showMode();
+  });
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
@@ -251,6 +427,7 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
     if (input.value.trim() && input.value !== example && !window.confirm('작성 중인 업무를 예시로 바꿀까요?')) return;
     input.value = example;
     drafts.set(draftKey(), input.value);
+    showMode();
     input.focus();
   }
   el('team-example').addEventListener('click', () => {
@@ -265,7 +442,16 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
     drafts.delete(key);
     el('team-message').textContent = '';
     try {
-      if (together) {
+      const seconds = together && autoLength(request, !!auto && !revision);
+      if (seconds) {
+        if (!auto) throw new Error('로컬 자동 제작 서버를 실행해 주세요. npm run auto -- --config <파일>');
+        if (revision) throw new Error('기존 수정 요청을 마친 후 새 프로젝트에서 영상을 요청하세요.');
+        if (seconds === 'invalid') throw new Error(autoHelp);
+        await auto.start(seconds);
+      } else if (together && isPromo(request)) {
+        if (revision) throw new Error('기존 수정 요청을 마친 후 새 프로젝트에서 홍보영상을 요청하세요.');
+        await requestPromo();
+      } else if (together) {
         orchestrator.processProject(request, revision);
         revision = undefined;
         updateRevision();
@@ -275,9 +461,19 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
       }
     } catch (error) {
       if (!drafts.has(key)) drafts.set(key, request);
-      if (draftKey() === key) input.value = drafts.get(key)!;
-      el('team-message').textContent = error instanceof Error ? error.message : String(error);
-    }
+      if (draftKey() === key) {
+        input.value = drafts.get(key)!;
+        el('team-message').textContent = error instanceof Error ? error.message : String(error);
+      }
+    } finally { showMode(); }
+  });
+  bus.on(EventType.TaskRecordsSynced, () => {
+    const feed = el('team-feed');
+    const atEnd = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 30;
+    refresh();
+    heldDialog.refresh();
+    if (chatting && together && revision) updateRevision();
+    if (chatting && atEnd) feed.scrollTop = feed.scrollHeight;
   });
   bus.on<{ task: TaskInfo }>(EventType.TaskUpdated, ({ payload: { task } }) => {
     const feed = el('team-feed');
@@ -291,7 +487,8 @@ export function setupTeamOffice(orchestrator: Orchestrator, bus: IEventBus, work
     renderChat(tasks);
     const mode = task.executionMode === 'demo' ? '시뮬레이션' : '실제 AI';
     const speaker = getProfile(task.requestedAgentId)?.name ?? active.name;
-    const result = task.history?.at(-1)?.type === 'cancelled' ? '취소됨' : status[task.status];
+    const result = needsResultCheck(task) ? '결과 확인 필요'
+      : task.history?.at(-1)?.type === 'cancelled' ? '취소됨' : status[task.status];
     el('team-message').textContent = `${speaker} · ${mode} · ${result}`;
     if (atEnd && chatting) feed.scrollTop = feed.scrollHeight;
   });

@@ -4,7 +4,9 @@ import { setupAgentPicker } from './AgentPicker';
 import type { Orchestrator } from '../core/Orchestrator';
 import { auditTrail } from '../services/AuditTrail';
 import { appendHistory, historyLine, needsResultCheck } from './TaskHistory';
-import { canRetryRecords, loadRecords, removeRecords, saveRecord } from '../services/TaskRecords';
+import { setupTaskSync } from '../services/TaskSync';
+import { heldSourceIds } from '../services/HeldRequests';
+import { canRetryRecords, isRemoteTask, removeRecords, saveRecord } from '../services/TaskRecords';
 
 type ExecutionMode = 'demo' | 'live';
 type WorkspaceTask = TaskInfo & {
@@ -172,6 +174,10 @@ export class TaskWorkspace {
       const service = this.orchestrator.getTaskService();
       if (!window.confirm(`업무 기록 ${service.getAllTasks().length}건을 지울까요? 지운 기록은 되돌릴 수 없습니다.`)) return;
       try {
+        if (heldSourceIds(localStorage).size) {
+          this.setMessage('대기 중인 지시가 이전 결과를 참조하고 있어 기록을 지우지 않았습니다. 대기함을 확인하세요.', true);
+          return;
+        }
         if (!removeRecords(localStorage, service.getAllTasks())) {
           this.setMessage('다른 창에서 변경되었거나 진행 중인 업무가 있어 지우지 않았습니다. 새로고침 후 확인하세요.', true);
           return;
@@ -185,13 +191,14 @@ export class TaskWorkspace {
       if (warning) warning.textContent = '업무 기록을 읽거나 저장할 수 없습니다. 창을 닫기 전에 대시보드에서 결과를 저장하세요.';
     };
     try {
-      this.orchestrator.getTaskService().restore(loadRecords(localStorage), task => {
-        try { saveRecord(localStorage, task); } catch { warnStorage(); }
-      });
+      this.detach.push(setupTaskSync(this.orchestrator.getTaskService(), localStorage, () => {
+        this.refresh();
+        eventBus.emit(EventType.TaskRecordsSynced, {});
+      }, warnStorage));
     } catch { warnStorage(); }
     const save = (event: GameEvent<unknown>) => {
       const { task } = event.payload as { task: TaskInfo };
-      if (!task.managedExecution) return;
+      if (!task.managedExecution || isRemoteTask(task)) return;
       try { saveRecord(localStorage, task); } catch {
         warnStorage();
       }
@@ -347,7 +354,7 @@ export class TaskWorkspace {
   refresh(): void {
     const tasks = this.orchestrator.getTaskService().getAllTasks() as WorkspaceTask[];
     this.renderConnection();
-    const signature = JSON.stringify(tasks.map(task => [task.id, task.status, task.output, task.error, task.assignedAgentId, task.startedAt, task.completedAt]));
+    const signature = JSON.stringify(tasks.map(task => [task.id, task.status, isRemoteTask(task), task.history?.length, task.output, task.error, task.assignedAgentId, task.startedAt, task.completedAt]));
     if (signature === this.lastSignature) return;
     this.lastSignature = signature;
     const list = document.getElementById('task-results');
@@ -382,6 +389,7 @@ export class TaskWorkspace {
     let status = needsResultCheck(task) ? '결과 확인 필요' : statusNames[task.status] ?? task.status;
     if (mode === 'demo' && task.status === TaskStatus.Completed) status = '시뮬레이션 종료';
     if (mode === 'live' && task.status === TaskStatus.Completed && !task.output?.trim()) status = '결과 없음 · 확인 필요';
+    if (isRemoteTask(task)) status = '다른 창 · ' + status;
     meta.appendChild(element('span', 'task-card-status', status));
     card.appendChild(meta);
     card.appendChild(element('h3', 'task-card-title', task.description));
@@ -414,7 +422,7 @@ export class TaskWorkspace {
     const fileStem = `offis-${task.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
     addButton('Markdown 저장', () => download(taskMarkdown(task), `${fileStem}.md`, 'text/markdown;charset=utf-8'));
     addButton('JSON 저장', () => download(JSON.stringify(taskExportRecord(task), null, 2), `${fileStem}.json`, 'application/json;charset=utf-8'));
-    if ([TaskStatus.Pending, TaskStatus.Assigned, TaskStatus.InProgress].includes(task.status)) {
+    if (!isRemoteTask(task) && [TaskStatus.Pending, TaskStatus.Assigned, TaskStatus.InProgress].includes(task.status)) {
       addButton('취소', () => { void this.taskAction(task.id, 'cancel'); }, this.actionPending.has(task.id));
     } else if (task.status === TaskStatus.Failed || ['cancelled', 'canceled'].includes(task.status)) {
       addButton(task.project ? '팀 작업 이어가기' : '재시도', () => { void this.taskAction(task.id, 'retry'); }, this.actionPending.has(task.id));

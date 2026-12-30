@@ -1,0 +1,71 @@
+{
+  "format": "offis-storyboard-v2",
+  "id": "f8f4ff90-19c3-402b-8dda-4fe6a0fca76c",
+  "revision": 1,
+  "wide": true,
+  "shots": [
+    {
+      "id": "sc2",
+      "caption": "봇이 목표를 향해 이동하는 경로를 살펴봅니다.",
+      "seconds": 12
+    },
+    {
+      "id": "atc",
+      "caption": "가상의 도심을 배경으로 민간 공역을 연구합니다.",
+      "seconds": 12
+    },
+    {
+      "id": "lab",
+      "caption": "피아노와 한글 타자를 연습하는 모습을 그려 봅니다.",
+      "seconds": 12,
+      "parts": [
+        "숫자 퍼즐에서는 한 줄의 숫자를 왼쪽으로 모읍니다.",
+        "같은 숫자가 합쳐진 결과를 입력과 비교합니다."
+      ]
+    },
+    {
+      "id": "sky",
+      "caption": "드론축구 경기에서 기체마다 ID를 붙여 추적합니다.",
+      "seconds": 12,
+      "parts": [
+        "가상의 경기 장면으로 기체별 경로를 검토합니다."
+      ]
+    },
+    {
+      "id": "drone",
+      "caption": "조종 스틱으로 기체의 방향을 바꿔 봅니다.",
+      "seconds": 12,
+      "parts": [
+        "실제 기체 없이 드론축구를 연습하는 모의 장면입니다."
+      ]
+    },
+    {
+      "id": "offis",
+      "caption": "다섯 클립의 제작 기록을 픽셀 사무실에서 되짚습니다.",
+      "seconds": 20,
+      "parts": [
+        "다섯 클립의 프레임 수와 용량은 이번 출력에서 기록했습니다."
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "index": 0,
+      "kind": "module",
+      "start": 2,
+      "digest": "24b90d309e021f9ba89b4922a49fcfdf058937037d72a123ed2fd402c0702d95"
+    },
+    {
+      "index": 1,
+      "kind": "still",
+      "start": 0,
+      "digest": "3c91b5b358be081c665a45ffa860bac82a2711ecb99c4059971b467c81dcfb7b"
+    },
+    {
+      "index": 2,
+      "kind": "module",
+      "start": 0,
+      "digest": "0e49dd63e71aa417323096112a4ee8177468e168e87bb9dac0d9f8f213390876"
+    }
+  ]
+}
