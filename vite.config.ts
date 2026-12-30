@@ -30,6 +30,7 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       rollupOptions: {
+        input: { main: 'index.html', worker: 'auto.html' },
         output: {
           // Vite 8 / rolldown only accepts manualChunks as a function.
           // The object form { pixi: ['pixi.js'] } worked under rollup but

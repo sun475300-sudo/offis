@@ -1,12 +1,14 @@
 import { AgentState, EventType, GameEvent, IEventBus, ITilemap, TaskInfo, TaskStatus } from '../types';
 import { AgentManager } from '../agent/AgentManager';
 import { getProfile } from '../agent/Directory';
-import { LLMService, LLMServiceConfig } from '../services/LLMService';
+import { LLMService, LLMServiceConfig, UnconfirmedResultError } from '../services/LLMService';
 import { ManagedTaskOptions, TaskService } from '../services/TaskService';
 import { GitHubService } from '../services/GitHubService';
 import { DebateManager } from '../debate/DebateManager';
 import { awaitWithAbort, buildTaskPrompts } from '../services/TaskExecution';
 import { assignProject, projectPrompts, startProject } from '../services/ProjectExecution';
+import { isRemoteTask } from '../services/TaskRecords';
+import type { HeldRequest } from '../services/HeldRequests';
 import { profiler } from '../services/PerformanceProfiler';
 
 // Match the local gateway's concurrent request limit. One planned step can run alongside direct work.
@@ -47,22 +49,38 @@ export class Orchestrator {
   async processCommand(userPrompt: string, requestedAgentId?: string): Promise<void> {
     if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
     if (!userPrompt.trim()) throw new Error('직원에게 맡길 업무를 입력하세요.');
-    const profile = requestedAgentId === undefined ? undefined : getProfile(requestedAgentId);
-    if (requestedAgentId !== undefined && (!profile || this.agentManager.getAgent(requestedAgentId)?.role !== profile.role)) {
-      throw new Error('선택한 직원을 찾을 수 없습니다. 직원을 다시 선택하세요.');
+    if (requestedAgentId !== undefined) {
+      this.registerDirect(userPrompt, requestedAgentId, this.executionOptions(userPrompt));
+      return;
     }
     this.eventBus.emit(EventType.CommandReceived, { prompt: userPrompt });
-    // A direct request needs just one generation. Keep the full request separate from its card title.
-    const response = profile ? {
-      tasks: [{ agent: profile.role, task: userPrompt.trim().replace(/\s+/g, ' ').replace(/^(.{96}).+$/u, '$1…') }],
-      reasoning: `${profile.name}에게 직접 맡긴 업무입니다.`,
-    } : await this.planTasks(userPrompt);
+    const response = await this.planTasks(userPrompt);
     if (this.destroyed) throw new Error('업무 계획 생성이 취소되었습니다.');
-    const tasks = this.taskService.createTasksFromDecomposition(response.tasks, null, {
-      ...this.executionOptions(userPrompt), requestedAgentId,
-    });
+    const tasks = this.taskService.createTasksFromDecomposition(response.tasks, null, this.executionOptions(userPrompt));
     this.eventBus.emit(EventType.TasksParsed, { tasks, reasoning: response.reasoning });
     this.dispatchPendingTasks();
+  }
+
+  private registerDirect(prompt: string, agentId: string, options: ManagedTaskOptions): void {
+    const profile = getProfile(agentId);
+    if (!profile || this.agentManager.getAgent(agentId)?.role !== profile.role) {
+      throw new Error('선택한 직원을 찾을 수 없습니다. 직원을 다시 선택하세요.');
+    }
+    const task = prompt.trim().replace(/\s+/g, ' ').replace(/^(.{96}).+$/u, '$1…');
+    const tasks = this.taskService.createTasksFromDecomposition([{ agent: profile.role, task }], null, {
+      ...options, requestedAgentId: agentId,
+    });
+    this.eventBus.emit(EventType.CommandReceived, { prompt });
+    this.eventBus.emit(EventType.TasksParsed, { tasks, reasoning: profile.name + '에게 직접 맡긴 업무입니다.' });
+    this.dispatchPendingTasks();
+  }
+
+  /** User action only. Admit the exact saved instruction before any model call. */
+  processHeld(item: HeldRequest, onReady: (task: TaskInfo) => void): void {
+    if (this.destroyed || item.mode !== this.llmService.getMode()) throw new Error('저장한 실행 모드를 확인하세요.');
+    const options = { ...this.executionOptions(item.prompt), heldId: item.id, onReady };
+    if (item.agentId) return this.registerDirect(item.prompt, item.agentId, options);
+    this.registerProject(options, item.sourceId);
   }
 
   /** Register the user's goal synchronously; the planner is a normal cancellable, persisted assignment. */
@@ -70,8 +88,12 @@ export class Orchestrator {
     if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
     const request = goal.trim();
     if (!request || request.length > 12000) throw new Error('팀에 맡길 목표를 1~12,000자로 입력하세요.');
-    const lead = startProject(this.taskService, this.executionOptions(request), sourceId);
-    this.eventBus.emit(EventType.CommandReceived, { prompt: request });
+    return this.registerProject(this.executionOptions(request), sourceId);
+  }
+
+  private registerProject(options: ManagedTaskOptions, sourceId?: string): string {
+    const lead = startProject(this.taskService, options, sourceId);
+    this.eventBus.emit(EventType.CommandReceived, { prompt: options.requestPrompt });
     this.dispatchPendingTasks();
     return lead.id;
   }
@@ -129,7 +151,7 @@ export class Orchestrator {
 
   configureLLM(config: LLMServiceConfig): void {
     if (this.destroyed) throw new Error('종료된 업무 실행기입니다.');
-    const queued = this.taskService.getAllTasks().some(t => t.managedExecution &&
+    const queued = this.taskService.getAllTasks().some(t => !isRemoteTask(t) && t.managedExecution &&
       [TaskStatus.Pending, TaskStatus.Assigned, TaskStatus.InProgress].includes(t.status));
     if (this.planningControllers.size || this.activeRuns.size || queued) {
       throw new Error('진행 중이거나 대기 중인 업무를 마치거나 취소한 후 연결 설정을 변경하세요.');
@@ -269,7 +291,7 @@ export class Orchestrator {
     const run: ExecutionRun = {
       task,
       controller,
-      timeout: setTimeout(() => controller.abort(new Error('작업 응답 시간이 초과되었습니다. 다시 시도할 수 있습니다.')), this.executionTimeoutMs),
+      timeout: setTimeout(() => controller.abort(new UnconfirmedResultError('작업 응답 시간이 초과되었습니다. 재시도 전에 처리 여부를 확인하세요.')), this.executionTimeoutMs),
     };
     // Reserve synchronously, before calling async code or notifying listeners.
     this.activeRuns.set(task.id, run);
@@ -301,7 +323,8 @@ export class Orchestrator {
       // A cancelled old attempt may finish after a retry. Its result must not
       // change the new attempt or reverse an already stored success.
       if (this.activeRuns.get(task.id) === run && task.status === TaskStatus.InProgress) {
-        this.failTask(task, error instanceof Error ? error.message : '작업 실행 중 오류가 발생했습니다.');
+        this.failTask(task, error instanceof Error ? error.message : '작업 실행 중 오류가 발생했습니다.',
+          error instanceof UnconfirmedResultError ? 'interrupted' : 'failed');
       }
     } finally {
       clearTimeout(run.timeout);
@@ -316,7 +339,7 @@ export class Orchestrator {
   }
 
   private failTask(task: TaskInfo, reason: string, type: 'failed' | 'cancelled' | 'interrupted' = 'failed'): void {
-    if (!this.taskService.markFailed(task.id, reason, type)) return;
+    if (isRemoteTask(task) || !this.taskService.markFailed(task.id, reason, type)) return;
     this.activeRuns.get(task.id)?.controller.abort(new Error(reason));
     if (task.assignedAgentId) this.agentManager.getAgent(task.assignedAgentId)?.releaseTask(task.id);
     this.eventBus.emit(EventType.TaskFailed, { taskId: task.id, agentId: task.assignedAgentId ?? 'system', reason, task });
@@ -361,7 +384,7 @@ export class Orchestrator {
   private checkStaleTasks(): void {
     for (const task of this.taskService.getAllTasks()) {
       // Managed calls have a real response deadline, independent of animation.
-      if (task.managedExecution || ![TaskStatus.Assigned, TaskStatus.InProgress].includes(task.status)) continue;
+      if (isRemoteTask(task) || task.managedExecution || ![TaskStatus.Assigned, TaskStatus.InProgress].includes(task.status)) continue;
       const agent = task.assignedAgentId ? this.agentManager.getAgent(task.assignedAgentId) : undefined;
       if (agent && [AgentState.Working, AgentState.Moving, AgentState.Returning].includes(agent.getState())) continue;
       if (Date.now() - (task.lastPulse ?? task.createdAt) > 15_000) {

@@ -1,4 +1,6 @@
 import { getProfile } from '../agent/Directory';
+import { selectedSource } from '../services/ProjectExecution';
+import { isRemoteTask } from '../services/TaskRecords';
 import { demoContribution } from '../services/ProjectTemplates';
 import { type TaskInfo, TaskStatus } from '../types';
 import { officeAvatar } from './OfficeScene';
@@ -30,10 +32,11 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
   return el;
 }
 
-export function showProjectIntro(intro: HTMLElement, live: boolean, hasHistory: boolean, suggest: (goal: string) => void): void {
+export function showProjectIntro(intro: HTMLElement, live: boolean, hasHistory: boolean, suggest: (goal: string) => void, automatic = false): void {
   const note = node('span', 'project-mode', live
     ? '실제 AI · 요청당 최대 7회 호출하며 비용이 발생합니다.'
     : '시뮬레이션 · AI 호출 없이 예시 양식으로 진행합니다.');
+  if (automatic) note.prepend('일반 요청 · ');
   const welcome = node('div', 'project-intro');
   if (!hasHistory) {
     const faces = node('div', 'project-faces');
@@ -50,6 +53,7 @@ export function showProjectIntro(intro: HTMLElement, live: boolean, hasHistory: 
     const prompts = [
       ['책방 웹사이트', projectExample],
       ['습관 기록 앱', '매일 물 마시기와 독서를 기록할 수 있는 모바일 앱을 만들고 싶어. 화면 설계와 코드 초안을 준비해 줘.'],
+      [automatic ? '영상 수동 편집' : '홍보영상 · 로컬', '/홍보영상 다섯 프로젝트와 Offis 제작 과정을 90초 영상으로 만들어 줘.'],
       ['신제품 캠페인', '직장인을 위한 재사용 텀블러의 출시 캠페인을 만들어 줘. 인스타그램 소개 문구와 첫 주 게시 계획이 필요해.'],
     ];
     for (const [label, goal] of prompts) {
@@ -58,7 +62,9 @@ export function showProjectIntro(intro: HTMLElement, live: boolean, hasHistory: 
       button.addEventListener('click', () => suggest(goal));
       starters.append(button);
     }
-    welcome.append(starters);
+    welcome.append(starters, node('p','',automatic
+      ? '직접 편집하려면 /홍보영상으로 90초 콘티를 여세요.'
+      : '/홍보영상 명령은 AI 호출 없이 90초 고정 콘티를 엽니다. 소재와 자막은 직접 확인하세요.'));
   }
   intro.replaceChildren(welcome);
 }
@@ -72,7 +78,7 @@ function sitePreview(final: TaskInfo, group: TaskInfo[], source?: TaskInfo) {
   if (final.executionMode !== 'demo' || final.status !== TaskStatus.Completed ||
       !final.output?.startsWith('[시뮬레이션] ')) return;
   const site = group.find(t => t.project?.phase === 'work' && t.requestedAgentId === 'fe-1');
-  if (!site || site.executionMode !== 'demo' || site.project?.sourceId !== source?.project?.id ||
+  if (!site || site.executionMode !== 'demo' || site.project?.sourceId !== (source?.project?.id ?? source?.id) ||
       (source && source.executionMode !== 'demo')) return;
   const inputs = group.filter(t => t.project?.phase === 'work' && site.dependencyTaskIds?.includes(t.id));
   if (inputs.some(t => !t.requestedAgentId || !member(t) || !t.output || t.executionMode !== 'demo')) return;
@@ -98,7 +104,7 @@ function contribution(task: TaskInfo, group: TaskInfo[], source?: TaskInfo) {
   article.dataset.taskId = task.id;
   const content = node('div', 'project-content');
   const name = node('h3', 'project-speaker', person ? person.name : task.requiredRole);
-  const state = needsResultCheck(task) ? '결과 확인 필요'
+  const state = isRemoteTask(task) ? '다른 창 · ' + states[task.status] : needsResultCheck(task) ? '결과 확인 필요'
     : task.history?.at(-1)?.type === 'cancelled' ? '취소됨' : states[task.status];
   if (person) name.append(node('span', 'project-role', person.title));
   name.append(node('span', 'project-state', `${phases[phase]} · ${state}`));
@@ -157,13 +163,14 @@ function thread(group: TaskInfo[], actions: ProjectActions, source?: TaskInfo) {
   section.dataset.projectId = id;
   const mode = first.executionMode === 'live' ? '실제 AI' : '시뮬레이션';
   const date = new Date(first.createdAt).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const heading = node('h2', 'project-heading', `${sourceId ? '수정 요청' : '팀 프로젝트'} · ${mode} · ${date}`);
+  const handoff = source && !source.project;
+  const heading = node('h2', 'project-heading', `${handoff ? '개인 업무 인계' : sourceId ? '수정 요청' : '팀 프로젝트'} · ${mode} · ${date}`);
   heading.tabIndex = -1;
   section.append(heading);
   if (sourceId) {
     const previous = source?.requestPrompt;
     section.append(node('p', 'project-source', previous
-      ? '기존 요청 · ' + (previous.length > 70 ? previous.slice(0, 70) + '…' : previous)
+      ? (handoff ? member(source)?.name + '의 요청과 결과 · ' : '기존 요청 · ') + (previous.length > 70 ? previous.slice(0, 70) + '…' : previous)
       : '기존 요청을 불러올 수 없습니다.'));
   }
   section.append(node('p', 'team-question', first.requestPrompt ?? first.description));
@@ -188,7 +195,9 @@ function thread(group: TaskInfo[], actions: ProjectActions, source?: TaskInfo) {
     footer.append(control);
   };
   const final = group.find(task => task.project!.phase === 'final');
-  if (group.some(task => task.status !== TaskStatus.Completed && task.status !== TaskStatus.Failed)) {
+  if (group.some(isRemoteTask)) {
+    footer.append(node('span', 'project-source', '다른 창의 업무는 실행한 창에서 관리하세요.'));
+  } else if (group.some(task => task.status !== TaskStatus.Completed && task.status !== TaskStatus.Failed)) {
     button('cancel', '프로젝트 취소', () => actions.cancel(id));
   } else if (group.some(task => task.status === TaskStatus.Failed)) {
     if (group.some(needsResultCheck)) footer.append(node('span', 'project-warning', '중단된 요청의 처리 결과를 확인한 뒤 재시도하세요.'));
@@ -233,7 +242,7 @@ export function renderProjectChat(history: HTMLElement, tasks: readonly TaskInfo
   let restore: HTMLElement | null = null;
   const next = node('div', 'project-conversation');
   for (const group of groups.values()) {
-    const source = groups.get(group[0].project!.sourceId ?? '')?.find(t => t.project?.phase === 'final');
+    const source = selectedSource(tasks, group[0].project!.sourceId);
     const section = thread(group, actions, source);
     next.append(section);
     if (section.dataset.projectId === focusGroup) {

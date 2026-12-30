@@ -1,0 +1,35 @@
+{
+  "format": "offis-storyboard-v1",
+  "shots": [
+    {
+      "id": "sc2",
+      "caption": "모의 좌표로 실행한 이동 모듈의 경로를 따라갑니다.",
+      "seconds": 15
+    },
+    {
+      "id": "atc",
+      "caption": "서울 배송 시나리오의 가상 비행을 시간 압축해 보여 줍니다.",
+      "seconds": 15
+    },
+    {
+      "id": "lab",
+      "caption": "숫자 퍼즐의 한 줄을 움직이는 규칙을 시험했습니다.",
+      "seconds": 15
+    },
+    {
+      "id": "sky",
+      "caption": "한 번의 여정을 기록으로 펼칩니다.",
+      "seconds": 15
+    },
+    {
+      "id": "drone",
+      "caption": "방향을 바꾸며 링에 접근합니다.",
+      "seconds": 15
+    },
+    {
+      "id": "offis",
+      "caption": "다섯 클립의 제작 기록을 픽셀 사무실에서 되짚습니다.",
+      "seconds": 15
+    }
+  ]
+}

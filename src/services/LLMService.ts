@@ -82,10 +82,13 @@ function optionalText(value: unknown): string | undefined {
   return value.trim() || undefined;
 }
 
+// A lost response does not tell us whether a provider has already processed a request.
+export class UnconfirmedResultError extends Error {}
+
 function cancellationError(name: 'AbortError' | 'TimeoutError'): Error {
-  const error = new Error(name === 'TimeoutError'
-    ? 'AI 응답이 60초 안에 도착하지 않아 요청을 중단했습니다.'
-    : 'AI 요청이 취소되었습니다.');
+  const error = name === 'TimeoutError'
+    ? new UnconfirmedResultError('AI 응답이 60초 안에 도착하지 않아 요청을 중단했습니다. 재시도 전에 처리 여부를 확인하세요.')
+    : new Error('AI 요청이 취소되었습니다.');
   error.name = name;
   return error;
 }
@@ -277,7 +280,7 @@ export class LLMService {
       } catch {
         if (controller.signal.aborted) throw controller.signal.reason;
         // Do not expose raw provider errors, request bodies, or credentials.
-        throw new Error('AI 네트워크 요청에 실패했습니다. 연결과 서버 상태를 확인하세요.');
+        throw new UnconfirmedResultError('네트워크 연결이 중단되어 AI 응답을 확인할 수 없습니다. 재시도 전에 처리 여부를 확인하세요.');
       }
       if (!response.ok) {
         throw new Error('AI 요청 실패 (HTTP ' + response.status + '). 서버 연결 설정을 확인하세요.');

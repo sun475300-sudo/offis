@@ -86,3 +86,6 @@
 
 #team-office #team-history .project-jump { padding: 4px 6px; border: 0; color: #7d4129; text-decoration: underline; text-underline-offset: 3px; margin-right: auto; }
 .project-room .project-heading { scroll-margin-top: 12px; }
+#promo-receipt { box-sizing:border-box; width:min(700px,90%); margin:16px auto; padding:18px; background:#ecf7f4; color:#17483c; border:1px solid #a5d6c9; border-radius:16px; line-height:1.6; font-size:14px; word-break:keep-all; }
+#promo-receipt a {display:inline-block; background:#14544b; color:white; border-radius:9px; padding:8px 14px; margin:8px 0;}
+#promo-receipt small {display:block; margin-top:5px;}

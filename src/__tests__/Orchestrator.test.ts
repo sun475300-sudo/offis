@@ -228,6 +228,57 @@ describe('Orchestrator managed draft execution', () => {
       expect(() => orchestrator.processProject('모드 변경', a)).toThrow('같은 실행 모드');
     });
 
+    it('shares only the selected direct request and its result with the team, including after a hold', async () => {
+      const { orchestrator, service } = setupOffice();
+      const call = vi.spyOn(LLMService.prototype, 'complete')
+        .mockResolvedValueOnce('공유할 원고').mockResolvedValueOnce('공유 금지 정보')
+        .mockResolvedValueOnce(one).mockResolvedValueOnce('분석').mockResolvedValueOnce('검토').mockResolvedValueOnce('통합본');
+      await orchestrator.processCommand('보고서 자료', 'sunwoo');
+      await flush();
+      await orchestrator.processCommand('개인 일정', 'sunwoo');
+      await flush();
+      const [original] = service.getAllTasks();
+      const held = { id: 'team', prompt: '종합 보고서', mode: 'live' as const, sourceId: original.id, createdAt: Date.now() };
+      expect(() => orchestrator.processHeld({ ...held, sourceId: 'gone' }, vi.fn())).toThrow('완료된');
+      expect(() => orchestrator.processHeld({ ...held, mode: 'demo' }, vi.fn())).toThrow('실행 모드');
+      expect(call).toHaveBeenCalledTimes(2);
+      const persist = vi.fn();
+      orchestrator.processHeld(held, persist);
+      expect(persist).toHaveBeenCalledTimes(1);
+      expect(service.getTask('task-held-team')).toMatchObject({
+        status: TaskStatus.InProgress, dependencyTaskIds: [original.id], project: { sourceId: original.id },
+      });
+      expect(() => orchestrator.processHeld(held, persist)).toThrow('중복');
+      await flush();
+      await flush();
+      expect(call).toHaveBeenCalledTimes(6);
+      for (const [prompt] of call.mock.calls.slice(2)) {
+        expect(prompt).toContain('보고서 자료');
+        expect(prompt).toContain('공유할 원고');
+        expect(prompt).not.toMatch(/개인 일정|공유 금지 정보/);
+      }
+      expect(service.getAllTasks().at(-1)?.output).toBe('통합본');
+    });
+
+    it('makes no model call if saving the initial receipt fails', async () => {
+      const { orchestrator, service } = setupOffice();
+      const call = vi.spyOn(LLMService.prototype, 'complete').mockResolvedValue('결과');
+      const held = { id: 'direct', prompt: '내일 안건', mode: 'live' as const, agentId: 'sunwoo', createdAt: Date.now() };
+      const fail = () => { throw new Error('quota'); };
+      expect(() => orchestrator.processHeld(held, fail)).toThrow('quota');
+      expect(() => orchestrator.processHeld({ ...held, agentId: undefined }, fail)).toThrow('quota');
+      await flush();
+      expect(call).not.toHaveBeenCalled();
+      expect(service.getAllTasks()).toHaveLength(0);
+      orchestrator.processHeld(held, task => {
+        expect(task.status).toBe(TaskStatus.Pending);
+        expect(call).not.toHaveBeenCalled();
+      });
+      await flush();
+      expect(service.getAllTasks()).toHaveLength(1);
+      expect(call).toHaveBeenCalledTimes(1);
+    });
+
     it('carries the first simulation goal into later revisions without mixing live data', async () => {
       const { orchestrator, service } = setupOffice();
       orchestrator.configureLLM({ provider: 'mock' });

@@ -7,6 +7,7 @@
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
+    "auto": "python3 -I -B scripts/auto/serve.py",
     "dev": "vite --force",
     "build": "tsc && vite build",
     "preview": "vite preview",

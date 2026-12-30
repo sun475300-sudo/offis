@@ -163,3 +163,21 @@
   #team-office #open-project-chat { margin-bottom: 6px; padding-block: 10px; }
   #team-office .team-tools button { padding-inline: 7px; font-size: 11px; }
 }
+
+.team-bar h1 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.team-switch { flex-shrink: 0; }
+#team-office #open-held-requests {
+  display: inline-flex; align-items: center; flex: none; gap: 5px;
+  margin: 0 12px 0 auto; color: #5b514a; border-radius: 14px; padding: 7px 10px; font-size: 13px;
+}
+#team-office #open-held-requests:hover { background: #f6efea; }
+#held-count { min-width: 19px; padding: 0 4px; border-radius: 10px; font-size: 12px; background: #f4efeb; }
+#held-count.due { background: #9b4227; color: white; }
+#team-office #team-history [data-handoff] { background: #fff0e9; border-color: #f6d3c3; color: #843a21; }
+@media (max-width: 540px) {
+  #team-office #open-held-requests { gap: 4px; margin-right: 4px; padding: 6px; font-size: 12px; }
+  .team-tools { margin: 6px auto; gap: 4px; }
+  #team-mode { margin-left: 0; width: 100%; font-size: 11px; }
+  #team-office .team-tools button { min-height: 32px; }
+  #team-office .team-switch button { padding-inline: 9px; }
+}

@@ -1,0 +1,123 @@
+#auto-video {
+  width:min(720px,92%);
+  margin:0 auto 16px;
+  padding:16px 18px;
+  border:1px solid #b8dace;
+  border-radius:16px;
+  background:#f0f8f5;
+  color:#183f37;
+  font-size:13px;
+  line-height:1.6;
+  word-break:keep-all;
+  overflow-wrap:anywhere;
+}
+#auto-video header, #auto-video article > div {display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px}
+#auto-video h2 {font-size:16px; margin-right:auto}
+#auto-video h3 {font-size:14px; margin-right:auto}
+#auto-video > p {margin-top:4px}
+#auto-video small {color:#4b625d; font-size:12px}
+#auto-video [role=status]:not(.auto-error) {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+#auto-video .auto-error {color:#992d1b}
+#auto-video article {border-top:1px solid #c2dfd5; padding-top:12px; margin-top:12px}
+#auto-video article > div {margin-top:8px}
+#auto-video progress {width:100%; display:block; height:10px; margin:6px 0; accent-color:#14765b}
+#auto-video [data-state=failed] progress {accent-color:#993d28}
+#auto-video [data-state=held] progress {accent-color:#875816}
+#auto-video summary {cursor:pointer; padding:7px 0}
+#auto-video > details {margin-top:6px}
+#auto-video article details[open] {flex-basis:100%}
+#auto-video details ol {list-style:none; border-left:2px solid #95c6b4; padding-left:10px}
+#auto-video details li + li {margin-top:8px}
+#auto-video details li small {display:inline-block; margin-right:8px}
+#team-office #auto-video button, #auto-video a {
+  background:#fff;
+  color:#174c40;
+  font-size:13px;
+  font-weight:600;
+  border:1px solid #98bfb2;
+  padding:7px 11px;
+  border-radius:9px;
+  text-decoration:none;
+}
+#team-office #auto-video button:is(#auto-full,[data-action=resume]), #auto-video a {background:#155c4e; color:white; border-color:#155c4e}
+#team-office #auto-video button:disabled {cursor:default; opacity:.55}
+#team-office #auto-video button:enabled:hover, #auto-video a:hover {box-shadow:0 0 0 2px #71a993}
+#team-office #auto-office {
+  position:absolute;
+  top:10px;
+  right:10px;
+  max-width:36cqw;
+  padding:9px 14px;
+  border-radius:999px;
+  box-shadow:0 3px 15px #56341a24;
+  background:#155c4e;
+  color:white;
+  font-size:clamp(11px,1.55cqw,14px);
+  font-weight:600;
+  word-break:keep-all;
+}
+#team-office #auto-office:is(:focus-visible,:hover) {outline:2px solid white; outline-offset:-4px}
+#team-office #auto-office:is([data-state=held],[data-state=failed]) {background:#893621}
+@container (max-width:600px) {
+  #team-office #auto-office {padding:7px 9px; top:5px; right:5px}
+}
+@media (max-width:480px) {
+  #auto-video {padding:12px; font-size:12px}
+  #auto-video header {gap:5px}
+  #team-office #auto-video button {padding:8px; font-size:12px}
+  #auto-video h2 {font-size:14px}
+}
+
+/* Reserve a compact introduction for the local workstation without hiding chat actions. */
+.project-room:has(#auto-video) #team-intro {padding:12px 0 0}
+.project-room:has(#auto-video) #team-intro .project-faces {margin:0 auto 6px}
+.project-room:has(#auto-video) #team-intro .project-faces .office-avatar:nth-child(2) {width:62px; height:62px}
+.project-room:has(#auto-video) #team-intro .project-intro p {line-height:1.5}
+.project-room:has(#auto-video) .project-faces ~ .project-mode {margin-top:4px}
+.project-room:has(#auto-video) .project-starters {margin-top:10px}
+.project-room:has(#auto-video article) #team-intro :is(.project-faces, h2, h2 + p) {display:none}
+#auto-video [data-state=failed] h3 {color:#992d1b}
+
+#auto-video .auto-crew {
+  list-style:none;
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  margin:10px 0;
+  padding:0;
+  gap:4px;
+}
+#auto-video .auto-crew li {
+  display:grid;
+  align-items:center;
+  justify-items:center;
+  grid-template-columns:auto auto;
+  justify-content:center;
+  gap:0 6px;
+  padding:6px 0;
+  line-height:1.4;
+  color:#365951;
+}
+#auto-video .auto-crew svg {
+  grid-row:span 2;
+  width:30px;
+  height:30px;
+  border-radius:9px;
+  background:#dbece4;
+}
+#auto-video .auto-crew [aria-current] {
+  border-radius:10px;
+  color:#fff;
+  background:#155c4e;
+  font-weight:bold;
+}
+#auto-video .auto-crew [aria-current] small {color:#e1fff5}
+#team-office #auto-office:not([hidden]) {display:flex; align-items:center; gap:6px}
+#team-office #auto-office svg {height:24px; width:24px; border-radius:6px; background:#e2f5ef}
+@media(max-width:920px) {
+  #auto-video .auto-crew li {grid-template-columns:1fr; font-size:12px}
+  #auto-video .auto-crew svg {grid-row:auto; width:23px; height:23px; margin-bottom:3px}
+}
+@container(max-width:420px) {
+  #team-office #auto-office svg {width:17px; height:17px}
+  #team-office #auto-office {max-width:46cqw}
+}
