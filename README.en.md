@@ -142,12 +142,12 @@ Live mode sends the request and relevant earlier outputs to your chosen provider
 > [!WARNING]
 > Keep keys in your local `.env`. Never prefix key variables with `VITE_`, paste keys into tasks or chat, or commit them.
 
-| Live text workflow | Calls for a successful run without retries |
-| --- | --- |
-| Direct assignment | 1 |
-| Team chat | 4–7 calls for planning, one to four contributions, review and integration |
-| Dashboard automatic assignment | 2–9 calls for a plan and one to eight steps |
-| Group chat | One per reply and one each time you choose **대화 정리** (Summarize chat) |
+| Live text workflow | Calls | Breakdown for a successful run without retries |
+| --- | --- | --- |
+| Direct assignment | 1 | One reply from the selected worker |
+| Team chat | 4–7 | One plan, one to four contributions, one review and one final draft |
+| Dashboard automatic assignment | 2–9 | One plan and one call per step |
+| Group chat | 1 per reply | One more each time you choose **대화 정리** (Summarize chat) |
 
 The gateway defaults to 4,096 output tokens per call, a 60-second timeout and three concurrent requests. Revisions, retries and requests sent before cancellation may incur charges.
 
