@@ -1,4 +1,5 @@
 /** Local-only LLM gateway. Credentials never enter the browser bundle. */
+import { readLabStatus } from './lab-status.mjs';
 const ENDPOINTS = {
   openai: 'https://api.openai.com/v1/chat/completions',
   claude: 'https://api.anthropic.com/v1/messages',
@@ -124,6 +125,10 @@ export function createOffisMiddleware({ env = process.env, fetchImpl = globalThi
     if (!isLocalSameOrigin(req)) return reply(res, 403, { error: '이 API는 같은 출처의 로컬 앱에서만 사용할 수 있습니다.' });
     const config = readGatewayConfig(env);
     if (pathname === '/api/offis/status' && req.method === 'GET') return reply(res, 200, publicStatus(config));
+    if (pathname === '/api/offis/lab' && req.method === 'GET') {
+      const lab = await readLabStatus(env.OFFIS_LAB_STATUS);
+      return reply(res, 200, lab);
+    }
     if (pathname !== '/api/offis/complete') return reply(res, 404, { error: '지원하지 않는 API입니다.' });
     if (req.method !== 'POST') return reply(res, 405, { error: 'POST 요청이 필요합니다.' });
     if (!config.configured) return reply(res, 503, { error: config.error });
