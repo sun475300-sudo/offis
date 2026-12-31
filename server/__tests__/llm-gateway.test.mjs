@@ -155,6 +155,16 @@ describe('local LLM gateway', () => {
     expect((await post()).status).toBe(200);
   });
 
+  it('serves the Lab status read-only and refuses unknown methods', async () => {
+    const { base } = await start({ env: {} });
+    const response = await fetch(`${base}/api/offis/lab`);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ available: false, reason: 'not-configured' });
+    const post = await fetch(`${base}/api/offis/lab`, { method: 'POST' });
+    expect(post.status).toBe(404);
+    expect(await post.json()).toMatchObject({ error: expect.any(String) });
+  });
+
   it('does not silently use an insecure remote override or an unspecified model', () => {
     expect(readGatewayConfig({ ...env, OFFIS_LLM_ENDPOINT: 'http://remote.example/v1/chat' }).configured).toBe(false);
     expect(readGatewayConfig({ ...env, OFFIS_LLM_MODEL: '' }).configured).toBe(false);
