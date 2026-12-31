@@ -151,6 +151,23 @@ Live mode sends the request and relevant earlier outputs to your chosen provider
 
 The gateway defaults to 4,096 output tokens per call, a 60-second timeout and three concurrent requests. Revisions, retries and requests sent before cancellation may incur charges.
 
+## See AI Training Lab history
+
+Offis never opens `results/training.db` in [ai-training-lab](../ai-training-lab) directly. When the Lab records a generation it also writes a summary of recent runs to `results/lab-status.json`; Offis reads only that file and lists it under **업무 대시보드 → 업무 → AI Training Lab 기록** (Dashboard → Tasks → AI Training Lab history). The panel cannot start, stop or change training.
+
+1. Put `ai-training-lab` and this repository under the same parent folder.
+2. Add the line below to `.env` (the `.env` in the AI settings folder for the installed app) and restart the server.
+
+   ```dotenv
+   OFFIS_LAB_STATUS=../ai-training-lab/results/lab-status.json
+   ```
+
+A relative path is resolved from the project folder in development and from the AI settings folder holding `.env` in the installed app. A path starting with `~/` is also accepted.
+
+3. Run the Lab for at least one generation to create the file. If it is missing, the panel says why. **새로 읽기** (Read again) reloads it.
+
+Offis does not write the Lab file, and the Lab only checks Offis's status API (`/api/offis/status`). Both communicate over 127.0.0.1 or localhost only.
+
 ## In-app commands
 
 Use the command field at the bottom of **업무 대시보드** (Task dashboard).

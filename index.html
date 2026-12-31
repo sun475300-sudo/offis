@@ -257,6 +257,17 @@
               <p class="workspace-hint results-retention">최근 50건을 이 브라우저에 보관합니다. 오래 둘 결과는 파일로 저장하세요.</p>
             </section>
 
+            <section class="right-section lab-status" aria-labelledby="lab-status-title">
+              <div class="workspace-results-heading">
+                <h2 id="lab-status-title">AI Training Lab 기록</h2>
+                <span class="workspace-results-actions">
+                  <button type="button" class="workspace-button" id="btn-lab-refresh">새로 읽기</button>
+                </span>
+              </div>
+              <p class="workspace-hint">Lab이 results/training.db에 저장한 실행 요약을 읽기만 합니다. 여기서 학습을 시작하거나 바꾸지 않습니다.</p>
+              <div id="lab-status-body" aria-live="polite">Lab 기록을 읽는 중…</div>
+            </section>
+
             <!-- Quick Stats Row -->
             <div class="quick-stats-row">
               <div class="quick-stat">
