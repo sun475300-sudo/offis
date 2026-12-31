@@ -1,6 +1,7 @@
 import { EventType, GameEvent, IEventBus, TaskInfo, TaskStatus } from '../types';
 import { AgentProfile, getProfile } from '../agent/Directory';
 import { setupAgentPicker } from './AgentPicker';
+import { refreshLabStatus } from './LabStatus';
 import type { Orchestrator } from '../core/Orchestrator';
 import { auditTrail } from '../services/AuditTrail';
 import { appendHistory, historyLine, needsResultCheck } from './TaskHistory';
@@ -165,6 +166,11 @@ export class TaskWorkspace {
       void this.submitRequest();
     });
     document.getElementById('btn-check-connection')?.addEventListener('click', () => { void this.checkConnection(); });
+    const lab = document.getElementById('lab-status-body');
+    const refreshLab = () => { if (lab) void refreshLabStatus(lab); };
+    document.getElementById('btn-lab-refresh')?.addEventListener('click', refreshLab);
+    this.detach.push(() => document.getElementById('btn-lab-refresh')?.removeEventListener('click', refreshLab));
+    refreshLab();
     document.getElementById('execution-mode')?.addEventListener('change', () => this.changeMode());
     document.getElementById('btn-export-tasks')?.addEventListener('click', () => {
       const tasks = this.orchestrator.getTaskService().getAllTasks();
