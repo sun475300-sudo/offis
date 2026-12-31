@@ -151,6 +151,21 @@ npm run dev
 
 게이트웨이는 요청당 기본 출력 4,096토큰, 응답 대기 60초, 동시 요청 3건으로 제한합니다. 수정과 재시도, 취소 전에 전송된 요청에도 요금이 부과될 수 있습니다.
 
+## AI Training Lab 기록 보기
+
+Offis는 [ai-training-lab](../ai-training-lab)의 **results/training.db**를 직접 읽지 않습니다. Lab이 한 세대를 기록할 때 같은 폴더의 `results/lab-status.json`에 최근 실행 요약을 쓰고, Offis는 그 파일만 읽어 **업무 대시보드 → 업무 → AI Training Lab 기록**에 목록으로 보여 줍니다. 이 화면에는 학습을 시작·중지·수정하는 기능이 없습니다.
+
+1. `ai-training-lab`과 이 저장소를 같은 상위 폴더에 둡니다.
+2. `.env`(설치형 앱은 AI 설정 파일 폴더의 `.env`)에 아래 줄을 추가하고 서버를 다시 시작합니다.
+
+   ```dotenv
+   OFFIS_LAB_STATUS=../ai-training-lab/results/lab-status.json
+   ```
+
+3. Lab을 실행해 한 세대 이상 학습하면 파일이 만들어집니다. 파일이 없으면 화면에 그 이유가 표시됩니다. **새로 읽기**를 누르면 다시 읽습니다.
+
+Offis는 Lab 파일을 쓰지 않고, Lab은 Offis의 상태 API(`/api/offis/status`)만 확인합니다. 두 프로그램 모두 127.0.0.1 또는 localhost에서만 통신합니다.
+
 ## 화면 명령어
 
 **업무 대시보드** 아래 명령 입력란에서 실행합니다.
