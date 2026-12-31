@@ -51,11 +51,16 @@ export function parseLabStatus(raw) {
     return { available: false, reason: 'unsupported-version' };
   }
   if (!Array.isArray(data.runs)) return { available: false, reason: 'invalid-runs' };
+  const runs = [];
+  for (const run of data.runs.slice(0, MAX_RUNS)) {
+    const cleaned = cleanRun(run);
+    if (cleaned) runs.push(cleaned);
+  }
   return {
     available: true,
     publishedAt: text(data.publishedAt),
-    runs: data.runs.slice(0, MAX_RUNS).map(cleanRun).filter(Boolean),
-    skipped: Math.max(0, data.runs.length - MAX_RUNS) + data.runs.slice(0, MAX_RUNS).filter(run => !cleanRun(run)).length,
+    runs,
+    skipped: data.runs.length - runs.length,
   };
 }
 
