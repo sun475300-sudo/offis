@@ -3,6 +3,7 @@
  * The Lab owns the file; Offis only displays a bounded snapshot of it.
  */
 import { readFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 const MAX_BYTES = 128 * 1024;
@@ -58,13 +59,22 @@ export function parseLabStatus(raw) {
   };
 }
 
+/** Turn the configured path into an absolute one. `~/` means the home folder; relative paths use `baseDir` (default: working directory). */
+export function resolveStatusPath(statusPath, baseDir) {
+  const value = typeof statusPath === 'string' ? statusPath.trim() : '';
+  if (!value) return null;
+  if (value === '~') return os.homedir();
+  if (value.startsWith('~/') || value.startsWith('~\\')) return path.join(os.homedir(), value.slice(2));
+  return path.resolve(baseDir || process.cwd(), value);
+}
+
 /**
  * Read the Lab status file. `statusPath` comes from server config only, never from a request.
  * Resolves to a model even when the file is missing or unreadable.
  */
-export async function readLabStatus(statusPath) {
-  if (!statusPath) return { available: false, reason: 'not-configured' };
-  const file = path.resolve(statusPath);
+export async function readLabStatus(statusPath, { baseDir } = {}) {
+  const file = resolveStatusPath(statusPath, baseDir);
+  if (!file) return { available: false, reason: 'not-configured' };
   let info;
   try { info = await readFile(file, { encoding: 'utf8' }); }
   catch (error) {

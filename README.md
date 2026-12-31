@@ -162,6 +162,8 @@ Offis는 [ai-training-lab](../ai-training-lab)의 **results/training.db**를 직
    OFFIS_LAB_STATUS=../ai-training-lab/results/lab-status.json
    ```
 
+상대 경로는 개발 모드에서는 프로젝트 폴더, 설치형 앱에서는 `.env`가 있는 AI 설정 폴더를 기준으로 풀립니다. `~/`로 시작하는 경로도 쓸 수 있습니다.
+
 3. Lab을 실행해 한 세대 이상 학습하면 파일이 만들어집니다. 파일이 없으면 화면에 그 이유가 표시됩니다. **새로 읽기**를 누르면 다시 읽습니다.
 
 Offis는 Lab 파일을 쓰지 않고, Lab은 Offis의 상태 API(`/api/offis/status`)만 확인합니다. 두 프로그램 모두 127.0.0.1 또는 localhost에서만 통신합니다.

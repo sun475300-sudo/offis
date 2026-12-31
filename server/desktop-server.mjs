@@ -6,9 +6,9 @@ import { createOffisMiddleware } from './llm-gateway.mjs';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 
-export function startDesktopServer({ distDir, env, port }) {
+export function startDesktopServer({ distDir, env, port, labStatusBase }) {
   const root = path.resolve(distDir);
-  const gateway = createOffisMiddleware({ env });
+  const gateway = createOffisMiddleware({ env, labStatusBase });
   const server = createServer((req, res) => gateway(req, res, async () => {
     try {
       const name = decodeURIComponent(req.url.split('?')[0]);

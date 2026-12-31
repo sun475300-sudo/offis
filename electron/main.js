@@ -23,7 +23,13 @@ async function startServer() {
     fs.writeFileSync(envFile, fs.readFileSync(path.join(__dirname, '..', '.env.example')));
   }
   const { startDesktopServer } = await import('../server/desktop-server.mjs');
-  await startDesktopServer({ distDir, port: APP_PORT, env: { ...parseEnv(fs.readFileSync(envFile, 'utf8')), ...process.env } });
+  const env = { ...parseEnv(fs.readFileSync(envFile, 'utf8')), ...process.env };
+  // The app can be started from any folder, so a relative Lab status path is resolved from the folder holding .env.
+  const labStatus = (env.OFFIS_LAB_STATUS || '').trim();
+  if (labStatus && !labStatus.startsWith('~') && !path.isAbsolute(labStatus)) {
+    env.OFFIS_LAB_STATUS = path.resolve(path.dirname(envFile), labStatus);
+  }
+  await startDesktopServer({ distDir, port: APP_PORT, env, labStatusBase: path.dirname(envFile) });
 }
 
 // The icon path is referenced by the BrowserWindow options below. If

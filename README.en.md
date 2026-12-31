@@ -162,6 +162,8 @@ Offis never opens `results/training.db` in [ai-training-lab](../ai-training-lab)
    OFFIS_LAB_STATUS=../ai-training-lab/results/lab-status.json
    ```
 
+A relative path is resolved from the project folder in development and from the AI settings folder holding `.env` in the installed app. A path starting with `~/` is also accepted.
+
 3. Run the Lab for at least one generation to create the file. If it is missing, the panel says why. **새로 읽기** (Read again) reloads it.
 
 Offis does not write the Lab file, and the Lab only checks Offis's status API (`/api/offis/status`). Both communicate over 127.0.0.1 or localhost only.

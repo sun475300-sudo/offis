@@ -117,7 +117,7 @@ function extractText(config, data) {
 }
 
 /** Connect middleware for Vite dev/preview; no credentials in public responses. */
-export function createOffisMiddleware({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 60000, maxConcurrent = 3 } = {}) {
+export function createOffisMiddleware({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 60000, maxConcurrent = 3, labStatusBase } = {}) {
   let activeRequests = 0;
   return async (req, res, next = () => reply(res, 404, { error: 'Not found' })) => {
     const pathname = (req.url || '').split('?')[0];
@@ -126,7 +126,7 @@ export function createOffisMiddleware({ env = process.env, fetchImpl = globalThi
     const config = readGatewayConfig(env);
     if (pathname === '/api/offis/status' && req.method === 'GET') return reply(res, 200, publicStatus(config));
     if (pathname === '/api/offis/lab' && req.method === 'GET') {
-      const lab = await readLabStatus(env.OFFIS_LAB_STATUS);
+      const lab = await readLabStatus(env.OFFIS_LAB_STATUS, { baseDir: labStatusBase });
       return reply(res, 200, lab);
     }
     if (pathname !== '/api/offis/complete') return reply(res, 404, { error: '지원하지 않는 API입니다.' });

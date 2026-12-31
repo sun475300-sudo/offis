@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { parseLabStatus, readLabStatus } from '../lab-status.mjs';
+import { parseLabStatus, readLabStatus, resolveStatusPath } from '../lab-status.mjs';
 
 const run = (changes = {}) => ({
   id: 3, game: 'piano', gameTitle: '피아노', method: 'supervised', methodTitle: '지도학습',
@@ -72,5 +72,19 @@ describe('reading the file from disk', () => {
     const huge = path.join(dir, 'huge.json');
     await writeFile(huge, ' ' + 'x'.repeat(200 * 1024));
     expect(await readLabStatus(huge)).toEqual({ available: false, reason: 'too-large' });
+  });
+
+  it('resolves a relative path from the folder the app was given, not from wherever it was started', async () => {
+    const nested = path.join(dir, 'nested');
+    await mkdir(nested, { recursive: true });
+    await writeFile(path.join(nested, 'lab-status.json'), document());
+    expect(await readLabStatus(path.join('nested', 'lab-status.json'), { baseDir: dir })).toMatchObject({ available: true });
+    expect(resolveStatusPath('nested/lab-status.json', dir)).toBe(path.join(dir, 'nested', 'lab-status.json'));
+    expect(await readLabStatus('   ')).toEqual({ available: false, reason: 'not-configured' });
+  });
+
+  it('expands a home-relative path', () => {
+    expect(resolveStatusPath('~')).toBe(os.homedir());
+    expect(resolveStatusPath('~/lab/lab-status.json')).toBe(path.join(os.homedir(), 'lab', 'lab-status.json'));
   });
 });
