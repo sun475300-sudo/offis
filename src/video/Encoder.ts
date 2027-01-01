@@ -3,6 +3,7 @@ import { type AvcTrack } from './Mp4';
 import { WIDTH, HEIGHT, standard, cinema } from './Storyboard';
 import { readFrame, type Recording } from './Recording';
 import { paint } from './Frames';
+import type { TaskReplay } from './TaskReplay';
 
 function configFor(wide: boolean): VideoEncoderConfig {
   const { width, height, fps } = wide ? cinema : standard;
@@ -17,13 +18,13 @@ export async function supportsMP4(wide = false) {
 }
 const yieldToUI = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
-export function encoderFor(media: ReadonlyMap<number, Recording>, durations: readonly number[], wide = false, presentation = wide): Encode {
+export function encoderFor(media: ReadonlyMap<number, Recording>, durations: readonly number[], wide = false, presentation = wide, replay?: TaskReplay): Encode {
   return (shot, index, records, signal, progress) =>
-    encodeClip(shot, index, records, signal, progress, media.get(index), durations[index], wide, presentation);
+    encodeClip(shot, index, records, signal, progress, media.get(index), durations[index], wide, presentation, replay);
 }
 
-async function encodeClip(...args: [...Parameters<Encode>, Recording | undefined, number, boolean, boolean]): ReturnType<Encode> {
-  const [shot, index, records, signal, progress, recording, seconds, wide, presentation] = args;
+async function encodeClip(...args: [...Parameters<Encode>, Recording | undefined, number, boolean, boolean, TaskReplay | undefined]): ReturnType<Encode> {
+  const [shot, index, records, signal, progress, recording, seconds, wide, presentation, replay] = args;
   const config = configFor(wide);
   const FPS = (wide ? cinema : standard).fps;
   const stamp = (i: number) => Math.round(i * 1_000_000 / FPS);
@@ -64,7 +65,7 @@ async function encodeClip(...args: [...Parameters<Encode>, Recording | undefined
       if (failure) throw new Error('인코딩 순서 오류');
       const t = i / (count - 1);
       if (recording) await readFrame(recording, seconds, t, signal, presentation ? cinema.fps : standard.fps);
-      paint(context, index, t, shot, records, recording, presentation);
+      paint(context, index, t, shot, records, recording, presentation, replay);
       if (recording && i === Math.floor(count * .67)) {
         // Only the artwork from this approved, trimmed shot goes on the office wall.
         poster = document.createElement('canvas');

@@ -4,7 +4,7 @@ import { setupAgentPicker } from './AgentPicker';
 import { refreshLabStatus } from './LabStatus';
 import type { Orchestrator } from '../core/Orchestrator';
 import { auditTrail } from '../services/AuditTrail';
-import { appendHistory, historyLine, needsResultCheck } from './TaskHistory';
+import { appendHistory, historyLine, needsResultCheck, taskLifecycleDisplay } from './TaskHistory';
 import { setupTaskSync } from '../services/TaskSync';
 import { heldSourceIds } from '../services/HeldRequests';
 import { canRetryRecords, isRemoteTask, removeRecords, saveRecord } from '../services/TaskRecords';
@@ -227,6 +227,8 @@ export class TaskWorkspace {
     }
     this.renderConnection();
     this.refresh();
+    const lifecycleTimer = window.setInterval(() => this.refreshLifecycleDisplays(), 5000);
+    this.detach.push(() => window.clearInterval(lifecycleTimer));
     void this.checkConnection();
   }
 
@@ -360,7 +362,7 @@ export class TaskWorkspace {
   refresh(): void {
     const tasks = this.orchestrator.getTaskService().getAllTasks() as WorkspaceTask[];
     this.renderConnection();
-    const signature = JSON.stringify(tasks.map(task => [task.id, task.status, isRemoteTask(task), task.history?.length, task.output, task.error, task.assignedAgentId, task.startedAt, task.completedAt]));
+    const signature = JSON.stringify(tasks.map(task => [task.id, task.status, isRemoteTask(task), task.history, task.output, task.error, task.assignedAgentId, task.startedAt, task.completedAt]));
     if (signature === this.lastSignature) return;
     this.lastSignature = signature;
     const list = document.getElementById('task-results');
@@ -385,6 +387,25 @@ export class TaskWorkspace {
     }
   }
 
+  private refreshLifecycleDisplays(): void {
+    const tasks = this.orchestrator.getTaskService().getAllTasks() as WorkspaceTask[];
+    const byId = new Map(tasks.map(task => [task.id, task]));
+    document.querySelectorAll<HTMLElement>('#task-results .task-card').forEach(card => {
+      const task = byId.get(card.dataset.taskId ?? '');
+      const target = card.querySelector<HTMLElement>('.task-lifecycle-display');
+      if (task && target) this.updateLifecycleDisplay(target, task);
+    });
+  }
+
+  private updateLifecycleDisplay(target: HTMLElement, task: WorkspaceTask): void {
+    const view = taskLifecycleDisplay(task, isRemoteTask(task));
+    const lines = [view.lastEvent, view.waiting, view.caution].filter(Boolean);
+    const signature = lines.join('\n');
+    if (target.dataset.lifecycleSignature === signature) return;
+    target.dataset.lifecycleSignature = signature;
+    target.replaceChildren(...lines.map(line => element('p', 'task-card-role', line)));
+  }
+
   private taskCard(task: WorkspaceTask, wasOpen: boolean, historyOpen: boolean): HTMLElement {
     const mode = task.executionMode ?? 'demo';
     const card = element('article', 'task-card');
@@ -395,7 +416,10 @@ export class TaskWorkspace {
     let status = needsResultCheck(task) ? '결과 확인 필요' : statusNames[task.status] ?? task.status;
     if (mode === 'demo' && task.status === TaskStatus.Completed) status = '시뮬레이션 종료';
     if (mode === 'live' && task.status === TaskStatus.Completed && !task.output?.trim()) status = '결과 없음 · 확인 필요';
-    if (isRemoteTask(task)) status = '다른 창 · ' + status;
+    if (mode === 'live' && task.status === TaskStatus.InProgress) {
+      status = taskLifecycleDisplay(task, isRemoteTask(task)).waiting ? 'AI 응답 대기' : '실행 상태 확인 필요';
+    }
+    if (isRemoteTask(task)) status = '다른 창 기록 · ' + status;
     meta.appendChild(element('span', 'task-card-status', status));
     card.appendChild(meta);
     card.appendChild(element('h3', 'task-card-title', task.description));
@@ -415,6 +439,11 @@ export class TaskWorkspace {
       card.appendChild(details);
     } else if (task.status === TaskStatus.Completed && mode === 'demo') {
       card.appendChild(element('p', 'task-card-role', '배분·이동 시뮬레이션이 끝났습니다. 실제 AI 결과는 없습니다.'));
+    }
+    if (mode === 'live') {
+      const lifecycleDisplay = element('div', 'task-lifecycle-display');
+      this.updateLifecycleDisplay(lifecycleDisplay, task);
+      card.appendChild(lifecycleDisplay);
     }
     appendHistory(card, task, historyOpen);
     const actions = element('div', 'task-card-actions');

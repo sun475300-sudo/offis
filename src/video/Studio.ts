@@ -7,6 +7,7 @@ import { loadProject, newProject, sceneId, snapshot, type Binding, type Project,
 import { encoderFor, supportsMP4 } from './Encoder';
 import { produce, type Log, type Output } from './Production';
 import { layout } from './Layout';
+import { parseReplay, REPLAY_LIMIT, type TaskReplay } from './TaskReplay';
 import './studio.css';
 
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text: string) => {
@@ -39,6 +40,8 @@ function createStudio() {
   const recordings = new Map<number, Recording>();
   const pending = new Map<number, Binding>();
   const sourceFile = el<HTMLInputElement>('source-file');
+  const replayFile = el<HTMLInputElement>('replay-file');
+  let replay: TaskReplay | undefined;
   const category = el<HTMLSelectElement>('category');
   const cuts = el<HTMLSelectElement>('cuts');
   const startAt = el<HTMLInputElement>('start');
@@ -149,7 +152,7 @@ function createStudio() {
         return;
       }
       pendingThumbnails.delete(i);
-      paint(ctx, i, .49, shotAt(i), [], input, project.wide);
+      paint(ctx, i, .49, shotAt(i), [], input, project.wide, replay);
       target.drawImage(source, 0, 0, 1280, 720, 0, 0, 224, 126);
     });
   }
@@ -188,9 +191,14 @@ function createStudio() {
     const source = recordings.get(selected);
     const missing = pending.get(selected);
     const isImage = source && !('duration' in source.media);
-    el('kind').textContent = selected === 5 ? '직원 동작 연출' :
+    el('kind').textContent = selected === 5 ? (replay ? '업무 기록 재현' : '직원 동작 연출') :
       missing ? '재연결 필요' : sources[source?.kind ?? 'mock'];
     el('footage').hidden = selected === 5;
+    el('replay').hidden = selected !== 5;
+    btn('replay-save').hidden = btn('replay-remove').hidden = !replay;
+    el('replay-info').textContent = replay
+      ? '기록 ' + replay.tasks.length + '건 · 익명화 · 시간 압축 · 현재 기록상 모드 분류 · 실제 촬영 및 독립 검증 아님. 콘티 저장 후 다시 연결하세요.'
+      : '업무 기록 4 MiB, 최대 50건/2,000 이벤트. 원본 영상이 아니며 익명 기록은 콘티에 저장되지 않습니다.';
     el('trim').hidden = !source || !!isImage;
     btn('remove').hidden = !source && !missing;
     btn('remove').textContent = missing ? '모의로 전환' : '연결 해제';
@@ -201,6 +209,45 @@ function createStudio() {
     el('source-info').textContent = (source && !isImage ? available(source).toFixed(1) + '초 · ' : '') +
       'MP4(256 MiB), PNG·JPEG(16 MiB) 지원. 음성 제외. 콘티에 구간·출처·파일 체크섬만 저장합니다.';
   }
+  function updateReplay() {
+    changed('research','attach');
+    showSource();
+    thumbnails(5);
+    render();
+  }
+  btn('replay-add').onclick = () => { pause(); replayFile.click(); };
+  replayFile.onchange = async () => {
+    const input = replayFile.files?.[0];
+    replayFile.value = '';
+    if (!input || selected !== 5 || job || loading || !applyEdits()) return;
+    pause();
+    loading = true;
+    busy(true);
+    el('running').hidden = true;
+    try {
+      if (input.size > REPLAY_LIMIT) throw new Error();
+      const candidate = parseReplay(await input.text());
+      // Keep only the anonymized validated projection, never the original text.
+      replay = candidate;
+      updateReplay();
+      status('익명 업무 기록을 연결했습니다. 실제 촬영 및 독립 검증 결과는 아닙니다.');
+    } catch { status('업무 기록 형식·시간·순서 또는 용량을 확인하세요. 기존 연결은 유지됩니다.'); }
+    finally { loading = false; busy(false); }
+  };
+  btn('replay-remove').onclick = () => {
+    if (!job && !loading && replay && applyEdits()) {
+      replay = undefined;
+      updateReplay();
+      status('업무 기록 연결을 해제했습니다.');
+    }
+  };
+  btn('replay-save').onclick = () => {
+    if (!job && !loading && replay) {
+      const a = link('task-replay.json',json(replay),'익명 업무 기록');
+      a.click();
+    }
+  };
+
   function detach(index: number) {
     const source = recordings.get(index);
     if (source) {
@@ -310,7 +357,7 @@ function createStudio() {
     seek.value = String(position);
     seek.setAttribute('aria-valuetext', timecode(position) + ' · ' + nameOf(index));
     el('elapsed').textContent = timecode(position);
-    canvas.setAttribute('aria-label', nameOf(index) + ' · ' + captionAt(shot, t));
+    canvas.setAttribute('aria-label', nameOf(index) + ' · ' + (index === 5 && replay ? '익명 업무 기록 재현 · 실제 촬영 아님' : captionAt(shot,t)));
     if (pending.has(index)) {
       c.fillStyle = '#101b29'; c.fillRect(0, 0, canvas.width, canvas.height);
       c.fillStyle = '#91efd3'; c.font = 'bold 38px sans-serif';
@@ -325,7 +372,7 @@ function createStudio() {
         return;
       }
     }
-    paint(c, index, t, shot, records, recording, project.wide);
+    paint(c, index, t, shot, records, recording, project.wide, replay);
   }
   function pause() {
     cancelAnimationFrame(liveFrame);
@@ -452,6 +499,7 @@ function createStudio() {
     pause();
     for (const i of recordings.keys()) detach(i);
     pending.clear();
+    replay = undefined;
     for (const b of next.bindings) pending.set(b.index,b);
     project = next;
     shots = project.shots;
@@ -550,7 +598,7 @@ function createStudio() {
   }
   function busy(running: boolean) {
     for (const control of [caption, seconds, category, cuts, startAt, seek, ...strip,
-      ...['insert','delete','up','down','preset','new','add','remove','play','minus','plus','load','save','reset','test','full'].map(btn)])
+      ...['insert','delete','up','down','preset','new','add','remove','play','minus','plus','load','save','reset','test','full','replay-add','replay-save','replay-remove'].map(btn)])
       control.disabled = running;
     if (!running) outputState();
     el('controls').hidden = running;
@@ -588,7 +636,7 @@ function createStudio() {
     let events = 0;
     let active: Run | undefined;
     try {
-      const encode = encoderFor(recordings, shots.map(s => s.seconds), wide, project.wide);
+      const encode = encoderFor(recordings, shots.map(s => s.seconds), wide, project.wide, replay);
       const output = await produce(shots, test, encode, controller.signal, (log, frames) => {
         if (!active) {
           active = {log, actions:receipt,revision:project.revision};

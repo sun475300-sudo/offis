@@ -4,6 +4,7 @@ import { drawTraining } from './Training';
 import { drawFlight } from './Flight';
 import { drawDrone } from './Drone';
 import { drawReplay } from './PixelReplay';
+import { drawTaskReplay, type TaskReplay } from './TaskReplay';
 import { drawTitle } from './Titles';
 import { drawLesson } from './LabIntro';
 import { drawControls } from './Controls';
@@ -13,7 +14,7 @@ const artworks = [drawStrategy, drawRadar, drawTraining, drawFlight, drawDrone, 
 const font = '"Pretendard", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
 
 /** Only this clean canvas goes into the encoder. Never capture a browser tab. */
-export function paint(c: CanvasRenderingContext2D, index: number, t: number, shot: Shot, clips: readonly ClipRecord[], recording?: Recording, presentation = false) {
+export function paint(c: CanvasRenderingContext2D, index: number, t: number, shot: Shot, clips: readonly ClipRecord[], recording?: Recording, presentation = false, replay?: TaskReplay) {
   if (index >= 6) {
     c.save();
     drawTitle(c, index === 7, t);
@@ -35,7 +36,8 @@ export function paint(c: CanvasRenderingContext2D, index: number, t: number, sho
     c.drawImage(v, (WIDTH-w)/2, ((recording.limitToSafeArea ? 630 : HEIGHT)-h)/2, w, h);
   } else {
     if (presentation && index === 2) drawPractice(c, (t - 1/3) * 1.5);
-    else artworks[index](c, t, clips);
+    else if (index === 5 && replay) drawTaskReplay(c,t,replay);
+    else artworks[index](c,t,clips);
     if (presentation && index === 4 && t < .25) drawControls(c, t * 4);
   }
   c.restore();
@@ -55,7 +57,7 @@ export function paint(c: CanvasRenderingContext2D, index: number, t: number, sho
   c.fillStyle = '#e1ebf5';
   c.font = '16px monospace';
   c.fillText(' /  PORTFOLIO    0' + (index + 1) + '  /  06', 148, 50);
-  const disclosure = lesson ? '피아노 · 타자 연습 모의 화면' : index !== 5 ? (recording?.credit?.(t) ?? sources[recording?.kind ?? 'mock']) : clips.length === 5
+  const disclosure = lesson ? '피아노 · 타자 연습 모의 화면' : index !== 5 ? (recording?.credit?.(t) ?? sources[recording?.kind ?? 'mock']) : replay ? '업무 기록 재현 · 시간 압축' : clips.length === 5
     ? '실제 출력 기록  ·  직원 동작은 연출' : '미리보기  ·  예시 기록';
   c.font = 'bold 18px ' + font;
   const width = c.measureText(disclosure).width + 60;
@@ -80,7 +82,7 @@ export function paint(c: CanvasRenderingContext2D, index: number, t: number, sho
   c.fillText(title, 82, 588, 1108);
   c.fillStyle = '#dae6f6';
   c.font = '26px ' + font;
-  c.fillText(captionAt(shot, t), 83, 647, 1136);
+  c.fillText(index === 5 && replay ? '기록 기반 재현 · 실제 촬영 및 독립 검증 아님' : captionAt(shot, t), 83, 647, 1136);
   c.restore();
   c.fillStyle = '#27364a';
   c.fillRect(0, 714, WIDTH, 6);
