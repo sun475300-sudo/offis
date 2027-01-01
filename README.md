@@ -14,7 +14,7 @@ Offis는 **42개 역할** 중 필요한 담당자를 골라 업무를 맡기고,
 
 ### 브라우저에서 실행
 
-[Git](https://git-scm.com/downloads)과 [Node.js 24](https://nodejs.org/ko/download)를 준비하세요. [CI](.github/workflows/ci.yml)와 같은 환경에서 실행할 수 있도록 Node.js에 포함된 npm과 저장소의 `package-lock.json`을 사용합니다.
+[Git](https://git-scm.com/downloads)과 [Node.js 24](https://nodejs.org/ko/download) 최신 패치 버전(24.15.0 이상)을 준비하세요. [CI](.github/workflows/ci.yml)와 같은 환경에서 실행할 수 있도록 Node.js에 포함된 npm과 저장소의 `package-lock.json`을 사용합니다.
 
 ```bash
 git clone https://github.com/sun475300-sudo/offis.git
@@ -193,6 +193,8 @@ npm run preview
 ```
 
 <http://127.0.0.1:4173>에서 빌드를 확인하세요. 아래 선택 검증은 미리보기 서버를 켜 둔 채 **다른 터미널**에서 실행합니다. Python 3.11 이상, Python Playwright, Chromium, 한글 글꼴을 사용합니다. 영상 검사에는 FFmpeg와 ffprobe도 필요합니다.
+
+개발 도구까지 포함한 의존성 보안 검사는 `npm audit --package-lock-only --include=dev`로 실행합니다. [패키지 설정](package.json)의 `overrides`는 Electron 패키징 도구인 `app-builder-lib` 26의 의존성에만 적용합니다. `tar` 8의 압축 해제 방식에 맞춰 `node-gyp`도 함께 업데이트했습니다.
 
 <details>
 <summary>데스크톱·모바일 UI와 영상 출력 검증 명령</summary>

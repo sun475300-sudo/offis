@@ -24,6 +24,9 @@ def open_studio(browser, port, width=1280, height=800, no_encoder=False):
             return route.abort()
         if target.path == "/api/offis/status":
             return route.fulfill(json={"configured":False,"provider":None,"model":None})
+        if target.path == "/api/offis/lab":
+            # The dashboard requests this on startup. Keep local Lab history out of renders.
+            return route.fulfill(json={"available": False, "reason": "not-configured"})
         if target.path.startswith("/api/"):
             errors.append("Unexpected API request")
             return route.abort()

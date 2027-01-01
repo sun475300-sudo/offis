@@ -14,7 +14,7 @@ Offis is a local workspace with **42 roles**. Send one goal to the team or pick 
 
 ### Run in a browser
 
-Use [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/en/download) with npm. This follows the [CI workflow](.github/workflows/ci.yml) and uses the committed `package-lock.json`.
+Use [Git](https://git-scm.com/downloads) and the latest [Node.js 24](https://nodejs.org/en/download) patch (24.15.0 or later) with npm. This follows the [CI workflow](.github/workflows/ci.yml) and uses the committed `package-lock.json`.
 
 ```bash
 git clone https://github.com/sun475300-sudo/offis.git
@@ -193,6 +193,8 @@ npm run preview
 ```
 
 Open <http://127.0.0.1:4173> to check the build. For the optional checks below, leave the preview server running and use **a second terminal**. These checks use Python 3.11+, Python Playwright, Chromium and Korean fonts. Video checks also require FFmpeg and ffprobe.
+
+Run `npm audit --package-lock-only --include=dev` to check dependencies including development tools. The [package overrides](package.json) apply only to dependencies of the Electron packaging tool `app-builder-lib` 26. The `node-gyp` upgrade keeps header extraction compatible with `tar` 8.
 
 <details>
 <summary>Desktop and mobile UI checks and video export tests</summary>
