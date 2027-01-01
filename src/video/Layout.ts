@@ -66,6 +66,13 @@ export const layout = `
         <input type="number" min="5" max="30" id="vs-seconds" required><span>초</span>
         <button id="vs-plus" aria-label="1초 늘리기">+</button></div>
       </div>
+      <div id="vs-replay" hidden>
+        <input type="file" accept=".json,application/json" id="vs-replay-file" hidden>
+        <button id="vs-replay-add">업무 기록 JSON 열기</button>
+        <button id="vs-replay-save" hidden>익명 기록 JSON 저장</button>
+        <button id="vs-replay-remove" hidden>기록 해제</button>
+        <p id="vs-replay-info">업무 기록은 원본 영상이 아닙니다. 익명 기록은 콘티에 저장되지 않으며 새 프로젝트에서 다시 연결해야 합니다.</p>
+      </div>
       <div id="vs-footage">
         <input id="vs-source-file" type="file" hidden accept=".mp4,video/mp4,image/jpeg,image/png">
         <div class="vs-line"><button id="vs-add">녹화 MP4 연결</button>
